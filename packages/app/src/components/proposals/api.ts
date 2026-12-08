@@ -18,6 +18,9 @@ async function readJsonOrThrow(res: Response): Promise<any> {
   return body;
 }
 
+/** The portal has no proposal list to offer, as opposed to a failed read. */
+export class ProposalsUnavailableError extends Error {}
+
 export class ProposalsApi {
   constructor(
     private readonly discoveryApi: DiscoveryApi,
@@ -31,6 +34,21 @@ export class ProposalsApi {
   async list(): Promise<ProposalSummary[]> {
     const url = `${await this.base()}/proposals`;
     const res = await this.fetchApi.fetch(url);
+    // 404 on the list route means the backend serves no such route.
+    if (res.status === 404) {
+      throw new ProposalsUnavailableError(
+        'The portal backend does not serve proposals',
+      );
+    }
+    if (res.status === 503) {
+      const body = await res
+        .clone()
+        .json()
+        .catch(() => null);
+      if (body?.code === 'not_configured') {
+        throw new ProposalsUnavailableError(body.error);
+      }
+    }
     const data = await readJsonOrThrow(res);
     return (data.proposals ?? []) as ProposalSummary[];
   }

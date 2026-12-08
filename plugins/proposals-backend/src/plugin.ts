@@ -3,7 +3,7 @@ import {
   coreServices,
 } from '@backstage/backend-plugin-api';
 import { buildGitopsClient } from './gitops-client';
-import { createRouter } from './router';
+import { createRouter, createUnconfiguredRouter } from './router';
 
 export const proposalsPlugin = createBackendPlugin({
   pluginId: 'proposals',
@@ -17,12 +17,14 @@ export const proposalsPlugin = createBackendPlugin({
         userInfo: coreServices.userInfo,
       },
       async init({ config, logger, httpRouter, httpAuth, userInfo }) {
-        // Bail out early with a clear log line if the config is missing —
-        // we don't want a half-wired plugin in production.
+        // Without the config there is no GitHub client and nothing to write
+        // to. The routes still exist, to say so.
         if (!config.has('mctl.proposals.gitopsRepo')) {
           logger.warn(
             '[proposals-backend] mctl.proposals.gitopsRepo not configured — plugin disabled',
           );
+          // No auth policy: these stay behind the default sign-in check.
+          httpRouter.use(createUnconfiguredRouter());
           return;
         }
         const gitops = buildGitopsClient(config, logger);
