@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { LoggerService } from '@backstage/backend-plugin-api';
 import {
   ScmIntegrations,
@@ -18,6 +19,8 @@ export interface GitopsClientOptions {
   repo: string;
   branch: string;
   basePath: string;
+  /** mctl-api's public URL; without it no approval link is offered. */
+  decideBaseUrl?: string;
   integrations: ScmIntegrations;
   credentialsProvider: DefaultGithubCredentialsProvider;
   logger: LoggerService;
@@ -107,6 +110,54 @@ export function readStatusRecord(raw: string): Record<string, unknown> {
 }
 
 /**
+ * The digest an approval binds, over the proposal's files as bytes. It must
+ * match `content_digest_of` in mctl-agents (orchestrator/proposal_state.py).
+ */
+export function proposalContentDigest(
+  files: ReadonlyMap<string, Buffer>,
+): string {
+  const digest = createHash('sha256');
+  for (const name of DOC_FILES) {
+    const content = files.get(name);
+    if (content === undefined) {
+      digest.update(`${name}\n-\n`);
+    } else {
+      digest.update(`${name}\n${content.length}\n`);
+      digest.update(content);
+    }
+  }
+  return `sha256:${digest.digest('hex')}`;
+}
+
+/**
+ * The DevLoop decide page of a proposal that waits for the owner, bound to the
+ * content shown with it. Undefined if there is nothing to approve there.
+ */
+export function decidePageUrl(
+  baseUrl: string | undefined,
+  statusFile: string,
+  contentDigest: string,
+): string | undefined {
+  if (!baseUrl?.startsWith('https://')) return undefined;
+  let record: any;
+  try {
+    record = readStatusRecord(statusFile);
+  } catch {
+    return undefined;
+  }
+  if (record.status !== 'proposed') return undefined;
+  if (record.control?.requires_human_approval !== true) return undefined;
+  const { type, repo, issue } = record.source ?? {};
+  const name = /^([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)$/.exec(String(repo));
+  if (type !== 'github_issue' || !name) return undefined;
+  if (!Number.isSafeInteger(issue) || issue <= 0) return undefined;
+  const workflowId = `dev-loop-${name[1]}-${name[2]}-${issue}`;
+  return `${baseUrl.replace(/\/+$/, '')}/devloop/decide/${encodeURIComponent(
+    workflowId,
+  )}?xd=${encodeURIComponent(contentDigest)}`;
+}
+
+/**
  * Wraps GitHub REST API calls for the proposals workflow.
  *
  * Auth uses Backstage's standard ScmIntegrations + DefaultGithubCredentialsProvider,
@@ -160,7 +211,7 @@ export class GitopsClient {
 
   private async getFile(
     path: string,
-  ): Promise<{ content: string; sha: string } | null> {
+  ): Promise<{ content: string; bytes: Buffer; sha: string } | null> {
     const headers = await this.authHeaders();
     const url = `${this.apiBase}/repos/${this.opts.org}/${this.opts.repo}/contents/${path}?ref=${this.opts.branch}`;
     const res = await fetch(url, { headers });
@@ -174,8 +225,8 @@ export class GitopsClient {
     if (body.type !== 'file' || body.encoding !== 'base64') {
       throw new Error(`Unexpected GitHub content shape for ${path}`);
     }
-    const decoded = Buffer.from(body.content, 'base64').toString('utf-8');
-    return { content: decoded, sha: body.sha };
+    const bytes = Buffer.from(body.content, 'base64');
+    return { content: bytes.toString('utf-8'), bytes, sha: body.sha };
   }
 
   /** List all `<service>/proposals/<slug>` pairs under `basePath`. */
@@ -236,11 +287,13 @@ export class GitopsClient {
     const dir = `${this.opts.basePath}/${service}/proposals/${slug}`;
     const docs: ProposalDocuments = {};
     let foundAny = false;
+    const read = new Map<string, Buffer>();
 
     for (const filename of DOC_FILES) {
       const file = await this.getFile(`${dir}/${filename}`);
       if (!file) continue;
       foundAny = true;
+      read.set(filename, file.bytes);
       switch (filename) {
         case 'requirements.md':
           docs.requirements = file.content;
@@ -265,7 +318,16 @@ export class GitopsClient {
     const statusFile = await this.getFile(`${dir}/.status.yaml`);
     if (statusFile) status = parseStatusYaml(statusFile.content);
 
+    const approveUrl =
+      statusFile &&
+      decidePageUrl(
+        this.opts.decideBaseUrl,
+        statusFile.content,
+        proposalContentDigest(read),
+      );
+
     return {
+      ...(approveUrl ? { approveUrl } : {}),
       service,
       slug,
       status: status.status,
@@ -375,6 +437,10 @@ export function buildGitopsClient(
     config.getOptionalString('mctl.proposals.basePath') ??
     'platform-gitops/agents-state';
 
+  const decideBaseUrl = config.getOptionalString(
+    'mctl.proposals.decideBaseUrl',
+  );
+
   const integrations = ScmIntegrations.fromConfig(config);
   const credentialsProvider =
     DefaultGithubCredentialsProvider.fromIntegrations(integrations);
@@ -384,6 +450,7 @@ export function buildGitopsClient(
     repo,
     branch,
     basePath,
+    decideBaseUrl,
     integrations,
     credentialsProvider,
     logger,

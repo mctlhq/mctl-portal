@@ -212,6 +212,7 @@ mctl:
     gitopsRepo: mctlhq/mctl-gitops
     branch: main
     basePath: platform-gitops/agents-state
+    decideBaseUrl: https://api.mctl.ai
 
 tenantManagement:
   githubOrg: mctlhq
