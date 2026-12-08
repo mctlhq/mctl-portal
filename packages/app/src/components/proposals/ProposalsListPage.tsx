@@ -137,8 +137,8 @@ export const ProposalsListPage = () => {
           <SupportButton>
             Proposals are written by mctl-agents into{' '}
             <code>platform-gitops/agents-state/&lt;service&gt;/proposals/</code>{' '}
-            in mctl-gitops. Accept or Reject writes a <code>.status.yaml</code>{' '}
-            commit on your behalf.
+            in mctl-gitops. Reject writes a <code>.status.yaml</code> commit on your
+            behalf; approval goes through the proposal's DevLoop.
           </SupportButton>
         </ContentHeader>
 
