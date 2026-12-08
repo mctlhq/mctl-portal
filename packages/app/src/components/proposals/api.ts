@@ -61,22 +61,6 @@ export class ProposalsApi {
     return (await readJsonOrThrow(res)) as ProposalDetail;
   }
 
-  async accept(
-    service: string,
-    slug: string,
-    notes?: string,
-  ): Promise<void> {
-    const url = `${await this.base()}/proposals/${encodeURIComponent(
-      service,
-    )}/${encodeURIComponent(slug)}/accept`;
-    const res = await this.fetchApi.fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ notes: notes ?? '' }),
-    });
-    await readJsonOrThrow(res);
-  }
-
   async reject(service: string, slug: string, notes: string): Promise<void> {
     const url = `${await this.base()}/proposals/${encodeURIComponent(
       service,

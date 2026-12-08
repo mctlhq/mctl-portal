@@ -20,6 +20,9 @@ export interface RouterOptions {
 const ADMIN_GROUP_REF = 'group:default/admins-owners';
 const SLUG_RE = /^[a-z0-9][a-z0-9._-]{0,127}$/i;
 
+export const ACCEPT_REFUSAL =
+  'Accept is not available in the portal: approve the proposal through its DevLoop';
+
 interface AdminAuth {
   ok: boolean;
   isAdmin: boolean;
@@ -182,6 +185,14 @@ export function createRouter(opts: RouterOptions): Router {
     }
     if (!validateRouteParams(req, res)) return;
 
+    // The implementer runs a proposal only with a verifiable approval grant,
+    // which the portal cannot record. An `accepted` written here would never
+    // run, and the DevLoop approval does not act on it afterwards.
+    if (nextStatus === 'accepted') {
+      res.status(409).json({ error: ACCEPT_REFUSAL });
+      return;
+    }
+
     const { service, slug } = req.params;
     const body = (req.body ?? {}) as { notes?: unknown };
     const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
@@ -213,14 +224,14 @@ export function createRouter(opts: RouterOptions): Router {
         return;
       }
 
-      const payload: StatusYaml = {
+      const payload: StatusYaml & Record<string, unknown> = {
+        ...current.record,
         status: nextStatus,
         updated_at: new Date().toISOString(),
         updated_by: auth.userId ?? 'backstage',
-        ...(current.pr ? { pr: current.pr } : {}),
-        ...(notes ? { notes } : current.notes ? { notes: current.notes } : {}),
+        ...(notes ? { notes } : {}),
       };
-      const commitMessage = `chore(proposals): ${nextStatus === 'accepted' ? 'accept' : 'reject'} ${service}/${slug}`;
+      const commitMessage = `chore(proposals): reject ${service}/${slug}`;
       await gitops.writeStatus(service, slug, payload, commitMessage, current.sha);
       res.json({
         ok: true,

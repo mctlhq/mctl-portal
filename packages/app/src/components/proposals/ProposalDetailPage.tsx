@@ -143,16 +143,6 @@ export const ProposalDetailPage = () => {
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectNotes, setRejectNotes] = useState('');
 
-  const [acceptState, doAccept] = useAsyncFn(async () => {
-    if (!service || !slug) return;
-    await api.accept(service, slug);
-    alertApi.post({
-      message: `Accepted ${service}/${slug}`,
-      severity: 'success',
-    });
-    setReloadKey(k => k + 1);
-  }, [api, service, slug, alertApi]);
-
   const [rejectState, doReject] = useAsyncFn(async () => {
     if (!service || !slug) return;
     if (!rejectNotes.trim()) return;
@@ -188,26 +178,13 @@ export const ProposalDetailPage = () => {
     !detail ||
     detail.status === 'in-progress' ||
     detail.status === 'implemented' ||
-    acceptState.loading ||
     rejectState.loading;
-  const acceptNoOp = !!detail && detail.status === 'accepted';
   const rejectNoOp = !!detail && detail.status === 'rejected';
-
-  let acceptDisabledReason = '';
-  if (!isAdmin) {
-    acceptDisabledReason = 'Only admins can change proposal status';
-  } else if (acceptState.loading || rejectState.loading) {
-    acceptDisabledReason = 'A status update is already in progress';
-  } else if (!detail || detail.status === 'in-progress' || detail.status === 'implemented') {
-    acceptDisabledReason = 'Cannot change status while in-progress or implemented';
-  } else if (acceptNoOp) {
-    acceptDisabledReason = 'Proposal is already accepted';
-  }
 
   let rejectDisabledReason = '';
   if (!isAdmin) {
     rejectDisabledReason = 'Only admins can change proposal status';
-  } else if (acceptState.loading || rejectState.loading) {
+  } else if (rejectState.loading) {
     rejectDisabledReason = 'A status update is already in progress';
   } else if (!detail || detail.status === 'in-progress' || detail.status === 'implemented') {
     rejectDisabledReason = 'Cannot change status while in-progress or implemented';
@@ -299,18 +276,10 @@ export const ProposalDetailPage = () => {
                 )}
 
                 <Box className={classes.actions}>
-                  <Tooltip
-                    title={acceptDisabledReason}
-                    disableHoverListener={!acceptDisabledReason}
-                  >
+                  <Tooltip title="Approve the proposal through its DevLoop. Accepting here would record no approval.">
                     <span>
-                      <Button
-                        variant="contained"
-                        color="primary"
-                        disabled={!isAdmin || decisionDisabled || acceptNoOp}
-                        onClick={() => doAccept()}
-                      >
-                        {acceptState.loading ? 'Accepting…' : 'Accept'}
+                      <Button variant="contained" color="primary" disabled>
+                        Accept
                       </Button>
                     </span>
                   </Tooltip>
@@ -331,11 +300,6 @@ export const ProposalDetailPage = () => {
                   </Tooltip>
                 </Box>
 
-                {acceptState.error && (
-                  <Typography variant="caption" color="error">
-                    {String(acceptState.error.message)}
-                  </Typography>
-                )}
                 {rejectState.error && (
                   <Typography variant="caption" color="error">
                     {String(rejectState.error.message)}

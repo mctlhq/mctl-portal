@@ -4,7 +4,7 @@ import {
   DefaultGithubCredentialsProvider,
 } from '@backstage/integration';
 import { Config } from '@backstage/config';
-import { dump as yamlDump, load as yamlLoad } from 'js-yaml';
+import { CORE_SCHEMA, dump as yamlDump, load as yamlLoad } from 'js-yaml';
 import {
   ProposalDetail,
   ProposalDocuments,
@@ -83,6 +83,27 @@ export function parseStatusYaml(raw: string): StatusYaml {
     pr: parsed.pr,
     notes: parsed.notes,
   };
+}
+
+/**
+ * The whole mapping of a `.status.yaml` that is about to be rewritten. The
+ * agents keep `control`, `approval`, `source` and more in it, so a write must
+ * carry them over; a file that cannot be read as a mapping is not rewritten.
+ * CORE_SCHEMA keeps timestamps as the strings they were.
+ */
+export function readStatusRecord(raw: string): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = yamlLoad(raw, { schema: CORE_SCHEMA });
+  } catch {
+    parsed = undefined;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new GitopsConflictError(
+      '.status.yaml cannot be read; fix it in mctl-gitops before deciding',
+    );
+  }
+  return parsed as Record<string, unknown>;
 }
 
 /**
@@ -265,40 +286,46 @@ export class GitopsClient {
   async getStatusForWrite(
     service: string,
     slug: string,
-  ): Promise<(StatusYaml & { sha?: string }) | null> {
+  ): Promise<
+    (StatusYaml & { sha?: string; record?: Record<string, unknown> }) | null
+  > {
     const dir = `${this.opts.basePath}/${service}/proposals/${slug}`;
     const entries = await this.getContent(dir);
     if (!entries) return null;
 
     const statusFile = await this.getFile(`${dir}/.status.yaml`);
     if (!statusFile) return { status: 'proposed' };
-    return { ...parseStatusYaml(statusFile.content), sha: statusFile.sha };
+    return {
+      ...parseStatusYaml(statusFile.content),
+      sha: statusFile.sha,
+      record: readStatusRecord(statusFile.content),
+    };
   }
 
   /**
-   * Write `.status.yaml` for a proposal. Pass `knownSha` when the caller
-   * already fetched the current file (e.g. via `getStatusForWrite`) to skip
-   * a redundant GET; otherwise it is looked up here so the Contents API call
-   * updates rather than 422s.
+   * Write `.status.yaml` for a proposal. `knownSha` is the one the caller
+   * read, and absent only if there was no file then. It is not looked up
+   * again: a file that appeared or changed since must fail the write, not be
+   * overwritten with a payload built without it.
    */
   async writeStatus(
     service: string,
     slug: string,
-    payload: StatusYaml,
+    payload: StatusYaml & Record<string, unknown>,
     commitMessage: string,
     knownSha?: string,
   ): Promise<void> {
     const path = `${this.opts.basePath}/${service}/proposals/${slug}/.status.yaml`;
-    const existingSha =
-      knownSha ?? (await this.getFile(path))?.sha;
 
-    // Stable key order so diffs are readable.
-    const ordered: StatusYaml = {
-      status: payload.status,
-      updated_at: payload.updated_at,
-      updated_by: payload.updated_by,
-      ...(payload.pr ? { pr: payload.pr } : {}),
-      ...(payload.notes ? { notes: payload.notes } : {}),
+    // Stable key order so diffs are readable; every other field follows.
+    const { status, updated_at, updated_by, pr, notes, ...rest } = payload;
+    const ordered = {
+      status,
+      updated_at,
+      updated_by,
+      ...(pr !== undefined ? { pr } : {}),
+      ...(notes !== undefined ? { notes } : {}),
+      ...rest,
     };
     const yaml = yamlDump(ordered, { lineWidth: 100, noRefs: true });
 
@@ -309,7 +336,7 @@ export class GitopsClient {
       content: Buffer.from(yaml, 'utf-8').toString('base64'),
       branch: this.opts.branch,
     };
-    if (existingSha) body.sha = existingSha;
+    if (knownSha) body.sha = knownSha;
 
     const res = await fetch(url, {
       method: 'PUT',
