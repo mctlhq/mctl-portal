@@ -39,5 +39,7 @@ export interface ProposalDocuments {
 }
 
 export interface ProposalDetail extends ProposalSummary {
+  /** DevLoop decide page for the content shown, if it waits for approval. */
+  approveUrl?: string;
   documents: ProposalDocuments;
 }

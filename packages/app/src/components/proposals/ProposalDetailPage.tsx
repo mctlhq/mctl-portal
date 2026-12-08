@@ -181,6 +181,10 @@ export const ProposalDetailPage = () => {
     rejectState.loading;
   const rejectNoOp = !!detail && detail.status === 'rejected';
 
+  const approveUnavailable = isAdmin
+    ? 'No approval is waiting for this proposal'
+    : 'Only admins can approve a proposal';
+
   let rejectDisabledReason = '';
   if (!isAdmin) {
     rejectDisabledReason = 'Only admins can change proposal status';
@@ -276,11 +280,29 @@ export const ProposalDetailPage = () => {
                 )}
 
                 <Box className={classes.actions}>
-                  <Tooltip title="Approve the proposal through its DevLoop. Accepting here would record no approval.">
+                  <Tooltip
+                    title={
+                      isAdmin && detail.approveUrl
+                        ? 'Opens the approval page. You sign in there again with your second factor.'
+                        : approveUnavailable
+                    }
+                  >
                     <span>
-                      <Button variant="contained" color="primary" disabled>
-                        Accept
-                      </Button>
+                      {isAdmin && detail.approveUrl ? (
+                        <Button
+                          variant="contained"
+                          color="primary"
+                          href={detail.approveUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Approve…
+                        </Button>
+                      ) : (
+                        <Button variant="contained" color="primary" disabled>
+                          Approve…
+                        </Button>
+                      )}
                     </span>
                   </Tooltip>
                   <Tooltip
