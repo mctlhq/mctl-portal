@@ -182,7 +182,6 @@ mctl:
     gitopsRepo: ${GITOPS_REPO_ORG}/${GITOPS_REPO_NAME}
     branch: main
     basePath: platform-gitops/agents-state
-    decideBaseUrl: https://api.mctl.ai
 
 tenantManagement:
   githubOrg: ${GITOPS_REPO_ORG}
