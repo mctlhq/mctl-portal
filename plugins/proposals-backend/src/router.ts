@@ -102,6 +102,21 @@ function validateRouteParams(req: Request, res: Response): boolean {
   return true;
 }
 
+/**
+ * Routes of a portal without `mctl.proposals.gitopsRepo`. They answer with the
+ * reason: with no routes at all a signed-in user gets a bare 404.
+ */
+export function createUnconfiguredRouter(): Router {
+  const router = Router();
+  router.use('/proposals', (_req: Request, res: Response) => {
+    res.status(503).json({
+      error: 'Proposals are not configured on this portal',
+      code: 'not_configured',
+    });
+  });
+  return router;
+}
+
 export function createRouter(opts: RouterOptions): Router {
   const { logger, httpAuth, userInfo, gitops } = opts;
   const router = Router();

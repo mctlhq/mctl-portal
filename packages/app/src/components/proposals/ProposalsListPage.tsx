@@ -24,6 +24,7 @@ import {
   ContentHeader,
   SupportButton,
   ResponseErrorPanel,
+  EmptyState,
 } from '@backstage/core-components';
 import {
   useApi,
@@ -32,7 +33,7 @@ import {
 } from '@backstage/core-plugin-api';
 import useAsync from 'react-use/esm/useAsync';
 import { useNavigate } from 'react-router-dom';
-import { ProposalsApi } from './api';
+import { ProposalsApi, ProposalsUnavailableError } from './api';
 import { ProposalStatus, ProposalSummary } from './types';
 
 const STATUSES: ProposalStatus[] = [
@@ -175,7 +176,16 @@ export const ProposalsListPage = () => {
         </div>
 
         {loading && <CircularProgress />}
-        {error && <ResponseErrorPanel error={error} />}
+        {error &&
+          (error instanceof ProposalsUnavailableError ? (
+            <EmptyState
+              missing="info"
+              title="Proposals are not available"
+              description={`${error.message}. This is a portal setup problem; no proposals were lost.`}
+            />
+          ) : (
+            <ResponseErrorPanel error={error} />
+          ))}
 
         {!loading && !error && (
           <Paper>
