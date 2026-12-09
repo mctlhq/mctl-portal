@@ -147,29 +147,48 @@ export function auditAdminBypass(
   });
 }
 
-// State tokens: encrypted JSON with nonce + expiry
-// Exported for unit testing (see router.test.ts).
-export function encryptState(data: object, secret: string): string {
-  const iv = crypto.randomBytes(16);
-  const key = crypto.scryptSync(secret, 'salt', 32);
-  const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
-  const payload = JSON.stringify({ ...data, exp: Date.now() + 10 * 60 * 1000 });
-  let encrypted = cipher.update(payload, 'utf8', 'hex');
-  encrypted += cipher.final('hex');
-  return iv.toString('hex') + ':' + encrypted;
+const STATE_TTL_MS = 10 * 60 * 1000;
+const STATE_VERSION = 'v1';
+const STATE_TOKEN_RE = /^v1\.([0-9a-f]{24})\.((?:[0-9a-f]{2})+)\.([0-9a-f]{32})$/;
+
+// Derive a key dedicated to this protocol from the full GitHub App private key.
+export function deriveStateKey(privateKey: string): Buffer {
+  return crypto.createHmac('sha256', privateKey)
+    .update('mctl-portal/github-app-install-state/v1')
+    .digest();
 }
 
-export function decryptState(token: string, secret: string): Record<string, unknown> | null {
+export function encryptState(data: object, key: Buffer): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
+  const payload = JSON.stringify({ ...data, exp: Date.now() + STATE_TTL_MS });
+  const ciphertext = Buffer.concat([cipher.update(payload, 'utf8'), cipher.final()]);
+  return [STATE_VERSION, iv.toString('hex'), ciphertext.toString('hex'), cipher.getAuthTag().toString('hex')].join('.');
+}
+
+export function decryptState(token: string, key: Buffer): Record<string, unknown> | null {
+  // Legacy CBC states cannot be authenticated. In-flight installs must restart
+  // from the portal when migrating to this format.
+  const match = STATE_TOKEN_RE.exec(token);
+  if (!match || match[0] !== token) {
+    return null;
+  }
+
   try {
-    const [ivHex, encrypted] = token.split(':');
-    const iv = Buffer.from(ivHex, 'hex');
-    const key = crypto.scryptSync(secret, 'salt', 32);
-    const decipher = crypto.createDecipheriv('aes-256-cbc', key, iv);
-    let decrypted = decipher.update(encrypted, 'hex', 'utf8');
-    decrypted += decipher.final('utf8');
-    const data = JSON.parse(decrypted);
-    if (data.exp && data.exp < Date.now()) {
-      return null; // Expired
+    const [, iv, ciphertext, tag] = match;
+    const decipher = crypto.createDecipheriv(
+      'aes-256-gcm', key, Buffer.from(iv, 'hex'), { authTagLength: 16 },
+    );
+    decipher.setAuthTag(Buffer.from(tag, 'hex'));
+
+    const plaintext = Buffer.concat([
+      decipher.update(Buffer.from(ciphertext, 'hex')),
+      // final() verifies the tag before we parse or act on the plaintext.
+      decipher.final(),
+    ]);
+    const data = JSON.parse(plaintext.toString('utf8'));
+    if (!Number.isSafeInteger(data?.exp) || data.exp <= Date.now()) {
+      return null;
     }
     return data;
   } catch {
@@ -421,19 +440,9 @@ export async function resolveBindableRepos(options: {
 
 export function createRouter(options: RouterOptions): Router {
   const { logger, store, appSlug, appId, privateKey, baseUrl, webhookSecret, bindingCheckSubject, catalogClient, notifications, httpAuth, userInfo, db, isPostgres } = options;
-  // Derive the state key from the full private key (full entropy) rather than
-  // a low-entropy PEM-header prefix. 64 hex chars keeps the existing shape.
-  //
-  // No legacy-key fallback: state tokens expire after 10 minutes, so a
-  // rolling deploy just fails in-flight installs with "Invalid or expired
-  // state parameter" and the user retries. A fallback keyed on the old
-  // low-entropy derivation would reintroduce the vulnerability this fixes
-  // and, since anyone holding that key can forge the token's own `exp`
-  // claim, would stay exploitable indefinitely rather than for one deploy
-  // cycle.
-  const stateSecret = crypto.createHash('sha256').update(privateKey).digest('hex');
+  const stateKey = deriveStateKey(privateKey);
   const decodeState = (token: string): Record<string, unknown> | null =>
-    decryptState(token, stateSecret);
+    decryptState(token, stateKey);
 
   const router = Router_();
 
@@ -494,7 +503,7 @@ export function createRouter(options: RouterOptions): Router {
 
     const state = encryptState(
       { team, service, repo, user: auth.userId, nonce: crypto.randomBytes(8).toString('hex') },
-      stateSecret,
+      stateKey,
     );
 
     const installUrl = `https://github.com/apps/${appSlug}/installations/new?state=${encodeURIComponent(state)}`;
@@ -586,7 +595,7 @@ export function createRouter(options: RouterOptions): Router {
     auditServiceCall('/service/install-url', principal.subject, { team, service, repo, user });
     const state = encryptState(
       { team, service, repo, user, nonce: crypto.randomBytes(8).toString('hex') },
-      stateSecret,
+      stateKey,
     );
     const installUrl = `https://github.com/apps/${appSlug}/installations/new?state=${encodeURIComponent(state)}`;
     res.json({ url: installUrl, state });
@@ -628,7 +637,7 @@ export function createRouter(options: RouterOptions): Router {
     auditAdminBypass(logger, '/popup-state', team, auth);
     const state = encryptState(
       { popup: true, team, user: auth.userId, nonce: crypto.randomBytes(8).toString('hex') },
-      stateSecret,
+      stateKey,
     );
     res.json({
       state,

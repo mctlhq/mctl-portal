@@ -1,40 +1,57 @@
-import { encryptState, decryptState } from './router';
+import { decryptState, deriveStateKey, encryptState } from './router';
 
-// The OAuth install flow round-trips an encrypted `state` blob through GitHub.
-// These tests guard the state-token crypto (security-sensitive): correct
-// round-trip, rejection of wrong-key / tampered tokens, and the 10-minute TTL.
 describe('github-app-connect state tokens', () => {
-  const secret = 'a'.repeat(64);
+  const key = deriveStateKey('test-private-key');
 
-  it('round-trips state data with the same secret', () => {
-    const token = encryptState({ team: 'admins', repo: 'mctlhq/x' }, secret);
-    const data = decryptState(token, secret);
-    expect(data).toMatchObject({ team: 'admins', repo: 'mctlhq/x' });
-    expect(typeof data?.exp).toBe('number');
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
-  it('rejects a token decrypted with a different secret', () => {
-    const token = encryptState({ repo: 'mctlhq/x' }, secret);
-    expect(decryptState(token, 'b'.repeat(64))).toBeNull();
+  it('round-trips state data with the same key', () => {
+    const claims = { team: 'admins', repo: 'mctlhq/x', user: 'alice' };
+    const token = encryptState(claims, key);
+
+    expect(decryptState(token, key)).toMatchObject(claims);
+    expect(encryptState(claims, key)).not.toBe(token);
   });
 
-  it('rejects malformed and tampered tokens', () => {
-    expect(decryptState('not-a-valid-token', secret)).toBeNull();
-    expect(decryptState('', secret)).toBeNull();
-    const token = encryptState({ a: 1 }, secret);
-    const tampered = token.slice(0, -2) + (token.endsWith('00') ? 'ff' : '00');
-    expect(decryptState(tampered, secret)).toBeNull();
+  it('rejects a token issued under a different key', () => {
+    const token = encryptState({ repo: 'mctlhq/x' }, key);
+    expect(decryptState(token, deriveStateKey('another-test-key'))).toBeNull();
   });
 
-  it('rejects a token past the 10-minute TTL', () => {
-    const realNow = Date.now();
-    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(realNow);
-    const token = encryptState({ repo: 'mctlhq/x' }, secret);
-    // valid right after issuance
-    expect(decryptState(token, secret)).not.toBeNull();
-    // advance past the embedded 10-minute expiry
-    nowSpy.mockReturnValue(realNow + 11 * 60 * 1000);
-    expect(decryptState(token, secret)).toBeNull();
-    nowSpy.mockRestore();
+  it.each(['', 'not-a-valid-token', '0'.repeat(32) + ':' + '0'.repeat(32)])(
+    'rejects malformed or legacy state %j',
+    token => {
+      expect(decryptState(token, key)).toBeNull();
+    },
+  );
+
+  it.each([1, 2, 3])('rejects a modified token component at index %d', index => {
+    const segments = encryptState({ a: 1 }, key).split('.');
+    const segment = segments[index];
+    segments[index] = (segment.startsWith('0') ? '1' : '0') + segment.slice(1);
+
+    expect(decryptState(segments.join('.'), key)).toBeNull();
+  });
+
+  it('rejects a version mismatch, truncated tag and trailing input', () => {
+    const token = encryptState({ a: 1 }, key);
+    expect(decryptState(token.replace(/^v1\./, 'v2.'), key)).toBeNull();
+    expect(decryptState(token.slice(0, -2), key)).toBeNull();
+    expect(decryptState(token + '.extra', key)).toBeNull();
+    expect(decryptState(token + '\n', key)).toBeNull();
+  });
+
+  it('accepts state until its ten-minute expiry', () => {
+    const issuedAt = Date.now();
+    const now = jest.spyOn(Date, 'now').mockReturnValue(issuedAt);
+    const token = encryptState({ repo: 'mctlhq/x' }, key);
+    const expiresAt = issuedAt + 10 * 60 * 1000;
+
+    now.mockReturnValue(expiresAt - 1);
+    expect(decryptState(token, key)).toMatchObject({ exp: expiresAt });
+    now.mockReturnValue(expiresAt);
+    expect(decryptState(token, key)).toBeNull();
   });
 });
