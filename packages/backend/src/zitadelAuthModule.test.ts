@@ -3,6 +3,9 @@ import { AddressInfo } from 'node:net';
 import { ConfigReader } from '@backstage/config';
 import { NotFoundError } from '@backstage/errors';
 import { ZitadelCustomerError } from '@internal/plugin-tenant-backend';
+// The sign-in page and the backend must agree on these; importing the app's
+// own module is what keeps the two from drifting apart.
+// eslint-disable-next-line @backstage/no-forbidden-package-imports
 import {
   customerEntryEnabled,
   googleEntryEnabled,

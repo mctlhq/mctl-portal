@@ -4,6 +4,7 @@ import {
 } from '@backstage/backend-plugin-api';
 import { KubernetesUsageClient } from './k8sClient';
 import { createRouter } from './router';
+// eslint-disable-next-line @backstage/no-relative-monorepo-imports -- shared helper of another plugin
 import { isPostgresClient } from '../../tenant-backend/src/membershipLookup';
 
 export const resourceUsagePlugin = createBackendPlugin({

@@ -81,7 +81,7 @@ function CurrentConfigFieldComponent(
   useEffect(() => {
     if (!serviceName) {
       setConfig(null);
-      return;
+      return undefined;
     }
 
     // Parse entity ref: component:default/kuptsi → kuptsi

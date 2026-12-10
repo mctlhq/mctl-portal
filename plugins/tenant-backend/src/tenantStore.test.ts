@@ -1,4 +1,6 @@
 import { dirname, join } from 'path';
+// The OIDC provider's tables share this database; the test needs its schema.
+// eslint-disable-next-line @backstage/no-relative-monorepo-imports
 import { OidcStore } from '../../oidc-provider-backend/src/oidcStore';
 import { WorkspaceReadyOutbox } from './workspaceReadyEmail';
 import knexLib, { Knex } from 'knex';
@@ -207,7 +209,7 @@ describe('TenantStore.delete', () => {
   });
 });
 
-describe('TenantStore.addMember', () => {
+describe('TenantStore.addMember normalization', () => {
   it('normalizes userId to lowercase and trims whitespace', async () => {
     const { store, knex } = await freshStore();
     currentKnex = knex;

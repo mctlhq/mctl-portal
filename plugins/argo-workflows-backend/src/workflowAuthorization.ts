@@ -1,6 +1,8 @@
 import type { Knex } from 'knex';
 import { parseEntityRef } from '@backstage/catalog-model';
+// eslint-disable-next-line @backstage/no-relative-monorepo-imports -- shared helper of another plugin
 import { getTenantMember, isAdminUser } from '../../tenant-backend/src/membershipLookup';
+// eslint-disable-next-line @backstage/no-relative-monorepo-imports -- shared helper of another plugin
 import { isRepoBoundToTeam } from '../../github-app-connect-backend/src/bindingLookup';
 
 /**

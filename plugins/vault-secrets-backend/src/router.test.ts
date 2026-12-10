@@ -381,12 +381,11 @@ describe('database and secrets routes (masked vs. reveal)', () => {
 
   beforeEach(() => fetchMock.mockReset());
 
-  afterEach(done => {
+  afterEach(async () => {
     if (server) {
-      server.close(() => done());
+      const closing = server;
       server = undefined;
-    } else {
-      done();
+      await new Promise(r => closing.close(r));
     }
   });
 

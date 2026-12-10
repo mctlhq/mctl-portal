@@ -6,6 +6,8 @@ import { KeyStore } from './keyStore';
 import { OidcStore } from './oidcStore';
 import { createRouter, ForwardAuthHost, OidcClient, MembershipLookup } from './router';
 import { readUpstreamConfig } from './upstreamConfig';
+// Shared membership helpers of the tenant plugin (same database).
+// eslint-disable-next-line @backstage/no-relative-monorepo-imports
 import { isPostgresClient, oidcUserExists } from '../../tenant-backend/src/membershipLookup';
 
 export const oidcProviderPlugin = createBackendPlugin({

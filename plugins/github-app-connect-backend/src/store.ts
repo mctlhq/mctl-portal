@@ -1,4 +1,6 @@
 import { Knex } from 'knex';
+// Shared membership helpers of the tenant plugin (same database).
+// eslint-disable-next-line @backstage/no-relative-monorepo-imports
 import { isPostgresClient } from '../../tenant-backend/src/membershipLookup';
 
 export interface RepoConnection {

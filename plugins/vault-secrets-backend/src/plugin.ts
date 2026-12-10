@@ -8,6 +8,7 @@ import {
   staticTokenProvider,
   VaultTokenProvider,
 } from './vaultAuth';
+// eslint-disable-next-line @backstage/no-relative-monorepo-imports -- shared helper of another plugin
 import { isPostgresClient } from '../../tenant-backend/src/membershipLookup';
 
 export const vaultSecretsPlugin = createBackendPlugin({

@@ -303,8 +303,9 @@ it.each(['recipient', 'capability'])(
       'accepted',
     );
     const sent = JSON.parse(f.fetchImpl.mock.calls[1][1].body);
-    if (change === 'recipient')
-      expect(sent.to).toEqual(['corrected@example.com']);
+    // eslint-disable-next-line jest/no-conditional-expect -- each case checks its own change
+    if (change === 'recipient') expect(sent.to).toEqual(['corrected@example.com']);
+    // eslint-disable-next-line jest/no-conditional-expect
     else expect(sent.text).not.toContain('https://api.mctl.ai/mcp');
     expect(f.fetchImpl.mock.calls[1][1].headers['Idempotency-Key']).toBe(
       f.fetchImpl.mock.calls[0][1].headers['Idempotency-Key'],

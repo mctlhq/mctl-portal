@@ -101,8 +101,10 @@ describe('PortalSignInPage', () => {
       expect(await screen.findByText(title)).toBeInTheDocument();
     }
     if (titles.includes('Sign in with GitHub')) {
+      /* eslint-disable jest/no-conditional-expect -- only the split page has these captions */
       expect(screen.getByText('Customers: sign in with your GitHub account')).toBeInTheDocument();
       expect(screen.getByText('MCTL staff and partner accounts')).toBeInTheDocument();
+      /* eslint-enable jest/no-conditional-expect */
     }
     for (const title of ALL.filter(t => !titles.includes(t))) {
       expect(screen.queryByText(title)).not.toBeInTheDocument();

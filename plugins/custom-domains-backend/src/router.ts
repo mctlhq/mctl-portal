@@ -3,6 +3,7 @@ import Router_ from 'express-promise-router';
 import { HttpAuthService, LoggerService, UserInfoService } from '@backstage/backend-plugin-api';
 import type { Knex } from 'knex';
 import { DomainsClient, MctlApiError } from './mctlApiClient';
+// eslint-disable-next-line @backstage/no-relative-monorepo-imports -- shared helper of another plugin
 import { getTenantMember, isAdminUser } from '../../tenant-backend/src/membershipLookup';
 
 export interface RouterOptions {

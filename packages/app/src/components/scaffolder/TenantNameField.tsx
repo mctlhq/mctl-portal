@@ -73,11 +73,12 @@ export const TenantNameFieldComponent = (
     [onChange],
   );
 
-  const formatError = value && !TENANT_NAME_RE.test(value)
-    ? 'Must start with a letter/digit, only lowercase a-z, 0-9, hyphens, 2-31 chars'
-    : availability === 'taken'
-      ? `Tenant "${value}" already exists`
-      : undefined;
+  let formatError: string | undefined;
+  if (value && !TENANT_NAME_RE.test(value)) {
+    formatError = 'Must start with a letter/digit, only lowercase a-z, 0-9, hyphens, 2-31 chars';
+  } else if (availability === 'taken') {
+    formatError = `Tenant "${value}" already exists`;
+  }
   const notice =
     availability === 'unknown'
       ? `Could not check whether "${value}" is available`
@@ -107,6 +108,7 @@ export const TenantNameFieldComponent = (
       onChange={handleChange}
       error={!!formatError || (rawErrors?.length ?? 0) > 0}
       fullWidth
+      // eslint-disable-next-line jsx-a11y/no-autofocus -- the first field of the create-tenant form
       autoFocus
       variant="outlined"
       InputProps={{ endAdornment }}
