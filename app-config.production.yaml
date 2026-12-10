@@ -223,6 +223,12 @@ oidcProvider:
   github:
     clientId: ${AUTH_GITHUB_CLIENT_ID}
     clientSecret: ${AUTH_GITHUB_CLIENT_SECRET}
+  # Signing keys are kept in the plugin database (mctl-portal#32) and
+  # rotate every 30 days. Set signingKeys.encryptionSecret to encrypt them
+  # at rest; without it they are stored unencrypted, with a warning:
+  #   signingKeys:
+  #     encryptionSecret: ${OIDC_SIGNING_KEY_SECRET}
+  # Keys written with a secret cannot be read without it.
   # Relying parties of this provider; deployments list their own (the
   # Dex client went with Dex, mctlhq/mctl-gitops#1500 phase 4).
   clients: []

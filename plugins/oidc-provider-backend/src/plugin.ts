@@ -17,8 +17,9 @@ export const oidcProviderPlugin = createBackendPlugin({
         logger: coreServices.logger,
         database: coreServices.database,
         httpRouter: coreServices.httpRouter,
+        lifecycle: coreServices.lifecycle,
       },
-      async init({ config, logger, database, httpRouter }) {
+      async init({ config, logger, database, httpRouter, lifecycle }) {
         // ── Config ─────────────────────────────────────────────────────
         const issuer = config.getString('oidcProvider.issuer');
         const clientsConfig = config.getConfigArray('oidcProvider.clients');
@@ -41,10 +42,6 @@ export const oidcProviderPlugin = createBackendPlugin({
           service: h.getString('service').toLowerCase(),
           host: h.getString('host').toLowerCase(),
         }));
-
-        // ── Signing keys ───────────────────────────────────────────────
-        const keyStore = new KeyStore(logger);
-        await keyStore.init();
 
         // ── Membership lookup ──────────────────────────────────────────
         // pluginDivisionMode=schema: all plugins share the same PG database
@@ -119,6 +116,17 @@ export const oidcProviderPlugin = createBackendPlugin({
         // ── OIDC persistent store ────────────────────────────────────
         const oidcStore = new OidcStore(dbClient, logger, isPostgres);
         await oidcStore.init();
+
+        // ── Signing keys ───────────────────────────────────────────────
+        // Persisted next to the store, so tokens survive a restart and
+        // every replica serves the same JWKS.
+        const keyStore = new KeyStore(logger, {
+          db: dbClient,
+          isPostgres,
+          encryptionSecret: config.getOptionalString('oidcProvider.signingKeys.encryptionSecret'),
+        });
+        await keyStore.init();
+        lifecycle.addShutdownHook(() => keyStore.close());
 
         // ── Router ─────────────────────────────────────────────────────
         const router = createRouter({
