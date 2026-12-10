@@ -7,6 +7,7 @@ import {
   auditAdminBypass,
   checkTeamAccess,
   createRouter,
+  deriveStateKey,
   encryptState,
   MAX_PERMISSION_CHECKS,
   resolveBindableRepos,
@@ -632,7 +633,7 @@ describe('unaffected routes stay reachable without Backstage credentials', () =>
 // shown to control the installation. Each test below names the old behaviour
 // it would have accepted.
 
-const STATE_SECRET = crypto.createHash('sha256').update(TEST_PRIVATE_KEY).digest('hex');
+const STATE_KEY = deriveStateKey(TEST_PRIVATE_KEY);
 
 type Account = { login: string; type: 'User' | 'Organization' };
 
@@ -676,7 +677,7 @@ const ACCOUNTS: Record<number, Account> = {
 };
 
 function popupState(team: string, user: string) {
-  return encodeURIComponent(encryptState({ popup: true, team, user, nonce: 'n' }, STATE_SECRET));
+  return encodeURIComponent(encryptState({ popup: true, team, user, nonce: 'n' }, STATE_KEY));
 }
 
 describe('GET /callback binding', () => {
@@ -695,10 +696,31 @@ describe('GET /callback binding', () => {
     expect(store.upsert).not.toHaveBeenCalled();
   });
 
+  it('rejects a corrupted portal-issued state before GitHub lookups or writes', async () => {
+    const { router, store } = buildRouter({ 'nfc:carol': { role: 'developer' } });
+    const { body } = await dispatch(
+      router, 'GET', '/popup-state?team=nfc', { 'x-test-user': 'carol' },
+    );
+    const token: string = body.state;
+    const corrupted = token.slice(0, -1) + (token.endsWith('0') ? '1' : '0');
+
+    const { status } = await dispatch(
+      router, 'GET', `/callback?installation_id=11&state=${encodeURIComponent(corrupted)}`,
+    );
+    expect(status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(store.upsert).not.toHaveBeenCalled();
+  });
+
   it("binds the state user's own installation to the state's team", async () => {
     fetchMock.mockImplementation(bindingStub({ accounts: ACCOUNTS, repos: ['carol/app'] }));
-    const { router, store } = buildRouter({});
-    const { body } = await dispatch(router, 'GET', `/callback?installation_id=11&state=${popupState('nfc', 'carol')}`);
+    const { router, store } = buildRouter({ 'nfc:carol': { role: 'developer' } });
+    const { body: issued } = await dispatch(
+      router, 'GET', '/popup-state?team=nfc', { 'x-test-user': 'carol' },
+    );
+    const { body } = await dispatch(
+      router, 'GET', `/callback?installation_id=11&state=${encodeURIComponent(issued.state)}`,
+    );
     expect(body.redirect).toMatch(/popup-done$/);
     expect(store.upsert).toHaveBeenCalledWith(
       expect.objectContaining({ team_id: 'nfc', repo_full_name: 'carol/app', installation_id: 11, created_by: 'popup:carol' }),
@@ -723,7 +745,7 @@ describe('GET /callback binding', () => {
     fetchMock.mockImplementation(bindingStub({ accounts: ACCOUNTS, repos: ['victim-org/private'] }));
     const { router, store } = buildRouter({});
     const state = encodeURIComponent(
-      encryptState({ team: 'nfc', service: 'api', repo: 'victim-org/private', user: 'carol', nonce: 'n' }, STATE_SECRET),
+      encryptState({ team: 'nfc', service: 'api', repo: 'victim-org/private', user: 'carol', nonce: 'n' }, STATE_KEY),
     );
     const { body } = await dispatch(router, 'GET', `/callback?installation_id=22&state=${state}`);
     expect(body.redirect).toMatch(/status=error/);
@@ -834,7 +856,7 @@ describe('GET /callback binding', () => {
     );
     const { router, store } = buildRouter({});
     const state = encodeURIComponent(
-      encryptState({ team: 'nfc', service: 'api', repo: 'victim-org/shared', user: 'carol', nonce: 'n' }, STATE_SECRET),
+      encryptState({ team: 'nfc', service: 'api', repo: 'victim-org/shared', user: 'carol', nonce: 'n' }, STATE_KEY),
     );
     await dispatch(router, 'GET', `/callback?installation_id=22&state=${state}`);
     expect(store.upsert).toHaveBeenCalledTimes(1);
@@ -870,7 +892,7 @@ describe('GET /popup-state', () => {
     const { status, body } = await dispatch(router, 'GET', '/popup-state?team=nfc', { 'x-test-user': 'carol' });
     expect(status).toBe(200);
     const { decryptState } = jest.requireActual('./router');
-    expect(decryptState(body.state, STATE_SECRET)).toMatchObject({ popup: true, team: 'nfc', user: 'carol' });
+    expect(decryptState(body.state, STATE_KEY)).toMatchObject({ popup: true, team: 'nfc', user: 'carol' });
     expect(body.url).toContain(encodeURIComponent(body.state));
   });
 });
