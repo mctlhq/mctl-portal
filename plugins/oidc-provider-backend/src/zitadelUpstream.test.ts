@@ -451,7 +451,9 @@ describe('renderPage', () => {
   });
 
   it.each([
+    // eslint-disable-next-line no-script-url -- the unsafe links under test
     'javascript:alert(1)',
+    // eslint-disable-next-line no-script-url
     'JaVaScRiPt:alert(1)',
     ' javascript:alert(1)',
     'data:text/html,x',
@@ -817,19 +819,19 @@ describe('upstream zitadel', () => {
     expect(jwksReads()).toBe(1);
     // A token of an unknown key id forces a refresh, which fails.
     zitadel.idToken = nonce => signIdToken(idTokenClaims(nonce), { key: rotatedKey, kid: 'key-2' });
-    const realFetch = global.fetch;
+    const fetchBefore = global.fetch;
     global.fetch = jest.fn(async (input: any, init: any) => {
       if (String(input).endsWith('/oauth/v2/keys')) {
         zitadel.requests.push(String(input));
         return new Response('unavailable', { status: 503 });
       }
-      return realFetch(input, init);
+      return fetchBefore(input, init);
     }) as any;
     await expectRefusedWithOneSession(await finish(await start()));
     expect(jwksReads()).toBe(2);
     // ZITADEL is back and publishes the new key: the very next sign-in reads
     // the keys again instead of being silenced for the cooldown.
-    global.fetch = realFetch;
+    global.fetch = fetchBefore;
     zitadel.keys = [signingJwk, rotatedJwk];
     const res = await finish(await start());
     expect(res.status).toBe(302);

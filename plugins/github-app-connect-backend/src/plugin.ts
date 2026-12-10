@@ -5,6 +5,8 @@ import {
 import { notificationService } from '@backstage/plugin-notifications-node';
 import { createRouter } from './router';
 import { RepoConnectionStore } from './store';
+// Shared membership helpers of the tenant plugin (same database).
+// eslint-disable-next-line @backstage/no-relative-monorepo-imports
 import { isPostgresClient } from '../../tenant-backend/src/membershipLookup';
 
 /**

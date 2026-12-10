@@ -1,14 +1,16 @@
 import { Request, Response, Router } from 'express';
 import express from 'express';
 import Router_ from 'express-promise-router';
-import { Logger } from 'winston';
 import crypto from 'crypto';
 import type { Knex } from 'knex';
 import type {
   HttpAuthService,
+  LoggerService,
   UserInfoService,
 } from '@backstage/backend-plugin-api';
 import type { NotificationService } from '@backstage/plugin-notifications-node';
+// Shared membership helpers of the tenant plugin (same database).
+// eslint-disable-next-line @backstage/no-relative-monorepo-imports
 import { getTenantMember, isAdminUser } from '../../tenant-backend/src/membershipLookup';
 import { RepoConnectionStore } from './store';
 import { isRepoBoundToTeam } from './bindingLookup';
@@ -28,7 +30,7 @@ const TEAM_OR_SERVICE_RE = /^[a-zA-Z0-9_-]+$/;
 const GITHUB_LOGIN_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,38})$/;
 
 export interface RouterOptions {
-  logger: Logger;
+  logger: LoggerService;
   store: RepoConnectionStore;
   appSlug: string;
   appId: string;
@@ -128,7 +130,7 @@ async function requireTeamAccess(
  * already return is needed.
  */
 export function auditAdminBypass(
-  logger: Logger,
+  logger: LoggerService,
   route: string,
   team: string,
   auth: { userId: string; viaAdminBypass: boolean },
@@ -1265,7 +1267,7 @@ export function createRouter(options: RouterOptions): Router {
     }
 
     const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(JSON.stringify(req.body));
-    const expected = 'sha256=' + crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
+    const expected = `sha256=${crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex')}`;
     const provided = Buffer.from(signature);
     const wanted = Buffer.from(expected);
     // timingSafeEqual throws on a length mismatch, which used to surface as a 500.
@@ -1315,7 +1317,9 @@ export function createRouter(options: RouterOptions): Router {
     // "false"/missing = skip.
     const modeOf = (entity: any) => {
       const autoDeploy = entity.metadata?.annotations?.['mctl.me/auto-deploy'];
-      return autoDeploy === 'true' || autoDeploy === 'auto' ? 'auto' : autoDeploy === 'confirm' ? 'confirm' : null;
+      if (autoDeploy === 'true' || autoDeploy === 'auto') return 'auto';
+      if (autoDeploy === 'confirm') return 'confirm';
+      return null;
     };
     const refOf = (entity: any) => `component:${entity.metadata.namespace || 'default'}/${entity.metadata.name}`;
 
@@ -1368,16 +1372,15 @@ export function createRouter(options: RouterOptions): Router {
             }
           }
 
-          const title = mode === 'auto'
-            ? `Auto-deploy disabled: ${name} ${tagName} not deployed`
-            : mode === 'confirm'
-              ? `New version available: ${name} ${tagName}`
-              : `New tag ${tagName} for ${name}`;
-          const description = mode === 'auto'
-            ? `Tag ${tagName} pushed to ${repoFullName}. Auto-deploy (mctl.me/auto-deploy) is disabled; deploy it from the catalog.`
-            : mode === 'confirm'
-              ? `Tag ${tagName} pushed to ${repoFullName}. Approve deployment from the catalog.`
-              : `Tag ${tagName} was created in ${repoFullName}.`;
+          let title = `New tag ${tagName} for ${name}`;
+          let description = `Tag ${tagName} was created in ${repoFullName}.`;
+          if (mode === 'auto') {
+            title = `Auto-deploy disabled: ${name} ${tagName} not deployed`;
+            description = `Tag ${tagName} pushed to ${repoFullName}. Auto-deploy (mctl.me/auto-deploy) is disabled; deploy it from the catalog.`;
+          } else if (mode === 'confirm') {
+            title = `New version available: ${name} ${tagName}`;
+            description = `Tag ${tagName} pushed to ${repoFullName}. Approve deployment from the catalog.`;
+          }
 
           try {
             await notifications.send({

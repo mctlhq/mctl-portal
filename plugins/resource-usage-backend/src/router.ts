@@ -5,8 +5,10 @@ import {
   LoggerService,
   UserInfoService,
 } from '@backstage/backend-plugin-api';
+// eslint-disable-next-line @backstage/no-relative-monorepo-imports -- shared helper of another plugin
 import { getTenantMember, isAdminUser } from '../../tenant-backend/src/membershipLookup';
 import { KubernetesUsageClient } from './k8sClient';
+// eslint-disable-next-line @backstage/no-relative-monorepo-imports -- shared helper of another plugin
 import { createRateLimiters, RateLimits } from '../../tenant-backend/src/rateLimit';
 
 export interface RouterOptions {

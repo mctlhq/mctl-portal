@@ -26,12 +26,11 @@ describe('clientKey', () => {
 describe('createRateLimiters', () => {
   let server: Server | undefined;
 
-  afterEach(done => {
+  afterEach(async () => {
     if (server) {
-      server.close(() => done());
+      const closing = server;
       server = undefined;
-    } else {
-      done();
+      await new Promise(r => closing.close(r));
     }
   });
 

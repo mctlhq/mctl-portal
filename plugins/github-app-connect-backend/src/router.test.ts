@@ -20,7 +20,7 @@ describe('github-app-connect state tokens', () => {
     expect(decryptState(token, deriveStateKey('another-test-key'))).toBeNull();
   });
 
-  it.each(['', 'not-a-valid-token', '0'.repeat(32) + ':' + '0'.repeat(32)])(
+  it.each(['', 'not-a-valid-token', `${'0'.repeat(32)}:${'0'.repeat(32)}`])(
     'rejects malformed or legacy state %j',
     token => {
       expect(decryptState(token, key)).toBeNull();
@@ -39,8 +39,8 @@ describe('github-app-connect state tokens', () => {
     const token = encryptState({ a: 1 }, key);
     expect(decryptState(token.replace(/^v1\./, 'v2.'), key)).toBeNull();
     expect(decryptState(token.slice(0, -2), key)).toBeNull();
-    expect(decryptState(token + '.extra', key)).toBeNull();
-    expect(decryptState(token + '\n', key)).toBeNull();
+    expect(decryptState(`${token}.extra`, key)).toBeNull();
+    expect(decryptState(`${token}\n`, key)).toBeNull();
   });
 
   it('accepts state until its ten-minute expiry', () => {

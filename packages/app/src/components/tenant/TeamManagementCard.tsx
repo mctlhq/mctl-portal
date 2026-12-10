@@ -151,16 +151,29 @@ const useStyles = makeStyles(theme => ({
   },
 }));
 
+// ─── Username lookup state shown at the end of the invite field ──────────────
+
+function lookupAdornment(lookingUp: boolean, exists?: boolean | null) {
+  if (lookingUp) return <CircularProgress size={16} />;
+  if (exists === true) {
+    return <CheckCircleIcon style={{ color: '#4caf50', fontSize: 18 }} />;
+  }
+  if (exists === false) {
+    return <ErrorIcon color="error" style={{ fontSize: 18 }} />;
+  }
+  return null;
+}
+
 // ─── Role chip helper ─────────────────────────────────────────────────────────
 
 const RoleChip = ({ role }: { role: Role }) => {
   const classes = useStyles();
-  const chipClass =
-    role === 'owner'
-      ? classes.ownerChip
-      : role === 'developer'
-      ? classes.developerChip
-      : classes.viewerChip;
+  const chipClasses: Record<Role, string> = {
+    owner: classes.ownerChip,
+    developer: classes.developerChip,
+    viewer: classes.viewerChip,
+  };
+  const chipClass = chipClasses[role] ?? classes.viewerChip;
   return (
     <Chip
       label={role}
@@ -302,6 +315,7 @@ export const TeamManagementCard = () => {
   };
 
   const handleRemove = async (userId: string) => {
+    // eslint-disable-next-line no-alert -- a plain confirmation is enough here
     if (!window.confirm(`Remove ${userId} from this team?`)) return;
     try {
       const baseUrl = await discoveryApi.getBaseUrl('tenant-management');
@@ -507,13 +521,7 @@ export const TeamManagementCard = () => {
                   onKeyDown={e => { if (e.key === 'Enter' && canInvite) handleInvite(); }}
                   disabled={inviting}
                   InputProps={{
-                    endAdornment: lookingUp ? (
-                      <CircularProgress size={16} />
-                    ) : userPreview?.exists === true ? (
-                      <CheckCircleIcon style={{ color: '#4caf50', fontSize: 18 }} />
-                    ) : userPreview?.exists === false ? (
-                      <ErrorIcon color="error" style={{ fontSize: 18 }} />
-                    ) : null,
+                    endAdornment: lookupAdornment(lookingUp, userPreview?.exists),
                   }}
                 />
                 {/* User preview */}

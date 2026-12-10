@@ -171,8 +171,9 @@ export function createZitadelSignInResolver(
 
     if (kind === 'unknown') {
       logger.warn(
-        `ZITADEL sign-in refused: the organization of sub=${sub} could not be observed` +
-          (customers.organizationId ? '' : ' (no customers organization configured)'),
+        `ZITADEL sign-in refused: the organization of sub=${sub} could not be observed${
+          customers.organizationId ? '' : ' (no customers organization configured)'
+        }`,
       );
       // Configured, the usual cause is a session opened before the
       // resourceowner scope was requested: retrying its refresh never helps.
@@ -392,8 +393,8 @@ export function registerZitadelProvider(
       signInResolver,
     }),
   });
-  const customerScopes = customerGitHubScopes(customers);
-  if (!customerScopes) {
+  const githubScopes = customerGitHubScopes(customers);
+  if (!githubScopes) {
     if (customers.githubIdpId) {
       logger.warn(
         'ZITADEL customer sign-in entry not offered: zitadelCustomers.organizationId ' +
@@ -407,7 +408,7 @@ export function registerZitadelProvider(
     factory: createOAuthProviderFactory({
       authenticator: oidcAuthenticator,
       signInResolver,
-      additionalScopes: customerScopes,
+      additionalScopes: githubScopes,
     }),
   });
   logger.info(`ZITADEL customer sign-in entry offered as ${ZITADEL_CUSTOMER_AUTH_PROVIDER_ID}`);

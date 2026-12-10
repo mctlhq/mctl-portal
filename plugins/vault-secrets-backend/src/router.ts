@@ -5,6 +5,7 @@ import {
   LoggerService,
   UserInfoService,
 } from '@backstage/backend-plugin-api';
+// eslint-disable-next-line @backstage/no-relative-monorepo-imports -- shared helper of another plugin
 import { getTenantMember, isAdminUser } from '../../tenant-backend/src/membershipLookup';
 import type { VaultTokenProvider } from './vaultAuth';
 
@@ -82,6 +83,7 @@ export function createRouter(options: RouterOptions): Router {
    */
   const rejectNonSlug = (req: Request, res: Response): boolean => {
     const { team, app } = req.params;
+    // eslint-disable-next-line @typescript-eslint/no-use-before-define -- called after module init
     if (!SLUG_RE.test(team) || !SLUG_RE.test(app)) {
       res.status(400).json({ error: 'Invalid team or app' });
       return true;

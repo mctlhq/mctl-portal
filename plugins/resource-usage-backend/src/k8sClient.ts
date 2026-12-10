@@ -168,7 +168,9 @@ export class KubernetesUsageClient {
             if (!quotaMap[res]) quotaMap[res] = { usedRaw: 0, limitRaw: 0 };
             const isCpu = res.includes('cpu');
             const isMem = res.includes('memory');
-            const parser = isCpu ? parseCpuMillicores : isMem ? parseMemoryBytes : parseInt;
+            let parser: (v: string) => number = v => parseInt(v, 10);
+            if (isCpu) parser = parseCpuMillicores;
+            else if (isMem) parser = parseMemoryBytes;
             quotaMap[res].limitRaw += (parser as any)(hard[res]);
             if (used[res]) quotaMap[res].usedRaw += (parser as any)(used[res]);
           }
@@ -237,10 +239,10 @@ export class KubernetesUsageClient {
         formatMemory,
       );
     }
-    if (quotaMap['pods']) {
-      quota['pods'] = makeQuotaMetric(
-        quotaMap['pods'].usedRaw,
-        quotaMap['pods'].limitRaw,
+    if (quotaMap.pods) {
+      quota.pods = makeQuotaMetric(
+        quotaMap.pods.usedRaw,
+        quotaMap.pods.limitRaw,
         n => String(n),
       );
     }

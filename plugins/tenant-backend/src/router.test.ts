@@ -86,12 +86,11 @@ describe('GET /backstage/catalog.yaml', () => {
     });
   }
 
-  afterEach(done => {
+  afterEach(async () => {
     if (server) {
-      server.close(() => done());
+      const closing = server;
       server = undefined;
-    } else {
-      done();
+      await new Promise(r => closing.close(r));
     }
   });
 
@@ -198,13 +197,12 @@ describe('landing-page token is not platform admin', () => {
     });
   }
 
-  afterEach(done => {
+  afterEach(async () => {
     submitWorkflow.mockClear();
     if (server) {
-      server.close(() => done());
+      const closing = server;
       server = undefined;
-    } else {
-      done();
+      await new Promise(r => closing.close(r));
     }
   });
 
@@ -311,15 +309,14 @@ describe('POST /tenants resolves the creator principal', () => {
 
   const params = () => submitWorkflow.mock.calls[0][0].parameters as string[];
 
-  afterEach(done => {
+  afterEach(async () => {
     submitWorkflow.mockClear();
     upsert.mockClear();
     addMember.mockClear();
     if (server) {
-      server.close(() => done());
+      const closing = server;
       server = undefined;
-    } else {
-      done();
+      await new Promise(r => closing.close(r));
     }
   });
 
@@ -371,7 +368,7 @@ describe('POST /tenants resolves the creator principal', () => {
       'octo cat',
       'a:b',
       'x'.repeat(40),
-      'a-'.repeat(20) + 'a',
+      `${'a-'.repeat(20)}a`,
       42,
     ]) {
       expect((await create(base, { creatorUserId })).status).toBe(400);
@@ -454,12 +451,9 @@ describe('tenant data is scoped to members, admins and real users', () => {
       httpAuth: {
         credentials: jest.fn(async (req: any, opts?: { allow?: string[] }) => {
           const caller = String(req.headers['x-test-caller'] ?? '');
-          const type =
-            caller === 'service'
-              ? 'service'
-              : caller.startsWith('user:')
-              ? 'user'
-              : '';
+          let type = '';
+          if (caller === 'service') type = 'service';
+          else if (caller.startsWith('user:')) type = 'user';
           if (!type || (opts?.allow && !opts.allow.includes(type))) {
             throw new Error('not allowed');
           }
@@ -508,13 +502,12 @@ describe('tenant data is scoped to members, admins and real users', () => {
     });
   }
 
-  afterEach(done => {
+  afterEach(async () => {
     submitWorkflow.mockClear();
     if (server) {
-      server.close(() => done());
+      const closing = server;
       server = undefined;
-    } else {
-      done();
+      await new Promise(r => closing.close(r));
     }
   });
 
@@ -608,12 +601,11 @@ describe('tenant data is scoped to members, admins and real users', () => {
 describe('rate limits', () => {
   let server: Server | undefined;
 
-  afterEach(done => {
+  afterEach(async () => {
     if (server) {
-      server.close(() => done());
+      const closing = server;
       server = undefined;
-    } else {
-      done();
+      await new Promise(r => closing.close(r));
     }
   });
 
@@ -808,7 +800,7 @@ describe('self-service customers create their workspace by principal', () => {
     );
   const params = () => submitWorkflow.mock.calls[0][0].parameters as string[];
 
-  afterEach(done => {
+  afterEach(async () => {
     submitWorkflow.mockReset().mockResolvedValue('create-tenant-abc');
     upsert.mockClear();
     addMember.mockClear();
@@ -817,10 +809,9 @@ describe('self-service customers create their workspace by principal', () => {
     isTenantDeleting.mockReset().mockResolvedValue(false);
     for (const k of Object.keys(memberTenant)) delete memberTenant[k];
     if (server) {
-      server.close(() => done());
+      const closing = server;
       server = undefined;
-    } else {
-      done();
+      await new Promise(r => closing.close(r));
     }
   });
 
@@ -1322,11 +1313,12 @@ describe('customer lifecycle private route', () => {
 describe('landing JWT expiry', () => {
   const secret = 'landing-secret-token';
   let server: Server | undefined;
-  afterEach(done => {
+  afterEach(async () => {
     if (server) {
-      server.close(() => done());
+      const closing = server;
       server = undefined;
-    } else done();
+      await new Promise(r => closing.close(r));
+    }
   });
   const sign = (payload: object) => {
     const { createHmac } = require('crypto');
@@ -1375,12 +1367,13 @@ describe('landing JWT expiry', () => {
 describe('role change keeps an owner', () => {
   let server: Server | undefined;
   const updateMemberRole = jest.fn().mockResolvedValue(undefined);
-  afterEach(done => {
+  afterEach(async () => {
     updateMemberRole.mockClear();
     if (server) {
-      server.close(() => done());
+      const closing = server;
       server = undefined;
-    } else done();
+      await new Promise(r => closing.close(r));
+    }
   });
   function startApp(members: Array<{ userId: string; role: string }>): Promise<string> {
     const options = {

@@ -158,6 +158,7 @@ export const DeleteTenantCard = () => {
               </DialogContentText>
               <TextField
                 className={classes.confirmInput}
+                // eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog's only input
                 autoFocus
                 fullWidth
                 variant="outlined"

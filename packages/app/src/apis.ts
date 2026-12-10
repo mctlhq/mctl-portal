@@ -112,14 +112,13 @@ export const apis: AnyApiFactory[] = [
       post(toast) {
         const message =
           typeof toast.title === 'string' ? toast.title : 'Notification';
+        const severities = {
+          danger: 'error',
+          warning: 'warning',
+          info: 'info',
+        } as const;
         const severity =
-          toast.status === 'danger'
-            ? 'error'
-            : toast.status === 'warning'
-              ? 'warning'
-              : toast.status === 'info'
-                ? 'info'
-                : 'success';
+          severities[toast.status as keyof typeof severities] ?? 'success';
         alertApi.post({
           message,
           severity,

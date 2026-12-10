@@ -257,16 +257,16 @@ export class TenantSync {
     // another name (seedMemberOf).
     const members: SeedMember[] = [];
     for (const [i, raw] of (Array.isArray(t.members) ? t.members : []).entries()) {
-      const parsed = seedMemberOf(raw);
-      if ('error' in parsed) {
+      const seeded = seedMemberOf(raw);
+      if ('error' in seeded) {
         const r = (raw ?? {}) as Record<string, unknown>;
         this.logger.warn(
           `[TenantSync] ${dirName}/values.yaml member ${i} ` +
-            `(userId=${JSON.stringify(r.userId)}, principalId=${JSON.stringify(r.principalId)}) skipped: ${parsed.error}`,
+            `(userId=${JSON.stringify(r.userId)}, principalId=${JSON.stringify(r.principalId)}) skipped: ${seeded.error}`,
         );
         continue;
       }
-      members.push(parsed.member);
+      members.push(seeded.member);
     }
 
     return { tenant, members };

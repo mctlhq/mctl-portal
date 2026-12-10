@@ -252,6 +252,7 @@ export function EntityDomainsCard() {
   };
 
   const handleDelete = async (id: string) => {
+    // eslint-disable-next-line no-alert -- a plain confirmation is enough here
     if (!window.confirm('Remove this custom domain?')) return;
     setDeleting(id);
     setDeleteError(null);
@@ -515,6 +516,7 @@ export function EntityDomainsCard() {
             Enter the custom domain you want to point to this service.
           </DialogContentText>
           <TextField
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog's only input
             autoFocus
             margin="dense"
             label="Domain"

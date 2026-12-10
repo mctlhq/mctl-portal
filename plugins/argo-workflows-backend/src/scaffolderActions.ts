@@ -5,6 +5,7 @@ import { ArgoWorkflowsClient, WorkflowStatus } from './argoClient';
 import { authorizeWorkflowSubmission, ComponentOwnersLookup } from './workflowAuthorization';
 import type { CatalogService } from '@backstage/plugin-catalog-node';
 import { parseEntityRef } from '@backstage/catalog-model';
+// eslint-disable-next-line @backstage/no-relative-monorepo-imports -- shared helper of another plugin
 import { isPostgresClient } from '../../tenant-backend/src/membershipLookup';
 
 function sleep(ms: number) {
@@ -232,6 +233,7 @@ export function createSubmitWorkflowAction(options: {
       const startTime = Date.now();
       let lastPhase = '';
 
+      // eslint-disable-next-line no-constant-condition -- exits by return or throw
       while (true) {
         if (Date.now() - startTime > timeoutMs) {
           throw new Error(

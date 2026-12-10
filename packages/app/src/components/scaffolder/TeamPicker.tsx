@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { scaffolderPlugin } from '@backstage/plugin-scaffolder';
 import { createScaffolderFieldExtension } from '@backstage/plugin-scaffolder-react';
 import { useApi, discoveryApiRef, fetchApiRef } from '@backstage/core-plugin-api';
@@ -39,7 +39,12 @@ const TeamPickerComponent = (
   }, [discoveryApi, fetchApi]);
 
   const primaryTenant = data?.tenant;
-  const allTenants = data?.tenants ?? (primaryTenant ? [{ tenantName: primaryTenant.name, role: data?.role ?? 'owner' }] : []);
+  const allTenants = useMemo(
+    () =>
+      data?.tenants ??
+      (primaryTenant ? [{ tenantName: primaryTenant.name, role: data?.role ?? 'owner' }] : []),
+    [data, primaryTenant],
+  );
   const isMulti = allTenants.length > 1;
 
   // Selected value: default to primary

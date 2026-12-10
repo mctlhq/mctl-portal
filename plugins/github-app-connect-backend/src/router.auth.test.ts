@@ -343,6 +343,7 @@ describe('GET /repos', () => {
   it('lists the bound repositories, not everything their installations can see', async () => {
     // Installation 22 can see victim-org/private, but the team is bound only
     // to victim-org/shared (old code listed the whole installation).
+    // eslint-disable-next-line @typescript-eslint/no-use-before-define -- runs after module init
     fetchMock.mockImplementation(bindingStub({ accounts: ACCOUNTS, repos: ['victim-org/shared', 'victim-org/private'] }));
     const { router } = buildRouter(
       { 'nfc:carol': { role: 'viewer' } },

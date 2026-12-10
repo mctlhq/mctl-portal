@@ -192,7 +192,7 @@ async function resolveAuth(
 ): Promise<AuthResult> {
   // ── Tier 1: landing-page token (JWT or static) ──────────────────────────────
   if (landingPageToken) {
-    const authHeader = req.headers['authorization'];
+    const authHeader = req.headers.authorization;
     if (authHeader?.startsWith('Bearer ')) {
       const bearerValue = authHeader.slice(7);
 
@@ -1177,8 +1177,11 @@ export function createRouter(opts: RouterOptions): Router {
         return;
       }
       // Primary: owner > developer > viewer, then alphabetical within the same role.
-      const roleRank = (r: string) =>
-        r === 'owner' ? 0 : r === 'developer' ? 1 : 2;
+      const roleRank = (r: string) => {
+        if (r === 'owner') return 0;
+        if (r === 'developer') return 1;
+        return 2;
+      };
       const primary = memberships
         .slice()
         .sort(
@@ -1488,7 +1491,7 @@ export function createRouter(opts: RouterOptions): Router {
         );
       return;
     }
-    const authHeader = req.headers['authorization'];
+    const authHeader = req.headers.authorization;
     const provided = authHeader?.startsWith('Bearer ')
       ? authHeader.slice(7)
       : undefined;

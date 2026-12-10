@@ -221,12 +221,11 @@ describe('createRouter tenant ownership gating', () => {
     });
   }
 
-  afterEach(done => {
+  afterEach(async () => {
     if (server) {
-      server.close(() => done());
+      const closing = server;
       server = undefined;
-    } else {
-      done();
+      await new Promise(r => closing.close(r));
     }
   });
 
@@ -644,13 +643,13 @@ describe('createRouter tenant ownership gating', () => {
       path: '/domains/d1/verify?team=acme',
       body: undefined,
     },
-  ])('answers 500 rather than hanging when the membership lookup itself rejects ($label)', async ({ method, path, body }) => {
+  ])('answers 500 rather than hanging when the membership lookup itself rejects ($label)', async ({ method, path: route, body }) => {
     const { base, domains } = await startApp({
       as: 'user',
       userId: 'carol',
       db: rejectingDb(),
     });
-    const res = await fetch(`${base}${path}`, {
+    const res = await fetch(`${base}${route}`, {
       method,
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body,

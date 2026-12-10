@@ -41,7 +41,7 @@ export class ArgoWorkflowsClient {
       Accept: 'application/json',
     };
     if (this.token) {
-      h['Authorization'] = `Bearer ${this.token}`;
+      h.Authorization = `Bearer ${this.token}`;
     }
     return h;
   }
