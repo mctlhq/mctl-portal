@@ -1,5 +1,35 @@
 # Changelog
 
+## [4.32.0](https://github.com/mctlhq/mctl-portal/compare/4.31.3...4.32.0) (2026-12-11)
+
+
+### Features
+
+* offer Google sign-in to customers next to GitHub ([798fb19](https://github.com/mctlhq/mctl-portal/commit/798fb19e141bbf99636f19ff327f07a2d6b79e04))
+* offer Google sign-in to customers next to GitHub ([34cc49c](https://github.com/mctlhq/mctl-portal/commit/34cc49cfd1eba2d5d6181d814ea15caa541f756d))
+* **proposals:** link a waiting proposal to its approval page ([676d7df](https://github.com/mctlhq/mctl-portal/commit/676d7df0713f0f70e00f6d806f4cb7aa5a40ff9c))
+* **proposals:** link a waiting proposal to its approval page ([a1967d4](https://github.com/mctlhq/mctl-portal/commit/a1967d40d061ea41cb977c5ee6937951f0348af9))
+
+
+### Bug Fixes
+
+* **deps:** bump cross-spawn and websocket-driver for CRITICAL advisories ([997a2f3](https://github.com/mctlhq/mctl-portal/commit/997a2f3f3057c7e91cd67ebea84f7a0c13dc4e1d))
+* **deps:** bump cross-spawn and websocket-driver for CRITICAL advisories ([f398ef4](https://github.com/mctlhq/mctl-portal/commit/f398ef4e32e5d08e9dd03fdf600281642ad4a01a))
+* **github-app-connect:** authenticate install callback state ([48b9828](https://github.com/mctlhq/mctl-portal/commit/48b9828e9d10d58af73aab71a83fcd9fdd0c1e35))
+* **github-app-connect:** authenticate install callback state ([bb1e844](https://github.com/mctlhq/mctl-portal/commit/bb1e8444d8e509d2e29793649a9ce7f41777b7d3))
+* **oidc-provider:** persist the signing key and rotate it ([bde064e](https://github.com/mctlhq/mctl-portal/commit/bde064e67dff22302f7c082dade0e62305fc1f7e))
+* **oidc-provider:** persist the signing key and rotate it ([91e2665](https://github.com/mctlhq/mctl-portal/commit/91e26651c034bb11cd646b15b651dace627b2dac)), closes [#32](https://github.com/mctlhq/mctl-portal/issues/32)
+* **oidc:** reject retired mctl.me issuer as tenant base domain ([60c39ea](https://github.com/mctlhq/mctl-portal/commit/60c39ea9a49d04d3870f782f9684884c72004575))
+* **proposals:** explain an unconfigured list instead of HTTP 404 ([5a06c23](https://github.com/mctlhq/mctl-portal/commit/5a06c23b1ea9cf24203bb06c1602c313318cb055))
+* **proposals:** explain an unconfigured list instead of HTTP 404 ([c35ed02](https://github.com/mctlhq/mctl-portal/commit/c35ed02abad10be9259b825b43156eb66efde7d4)), closes [#241](https://github.com/mctlhq/mctl-portal/issues/241)
+* **proposals:** keep decideBaseUrl unset in the base config ([80cd4e2](https://github.com/mctlhq/mctl-portal/commit/80cd4e259f5e9e6379c0cdfc08d2c0d034bc25e1))
+* **proposals:** keep the status file whole and refuse portal accept ([fc1d75e](https://github.com/mctlhq/mctl-portal/commit/fc1d75ee526b23408fde6bb81e0c210a681e5b35))
+* **proposals:** keep the status file whole and refuse portal accept ([1baa483](https://github.com/mctlhq/mctl-portal/commit/1baa483c0a109307791933ebdb4974080329f33d))
+* **proposals:** leave decideBaseUrl to the deployment config ([24ce7bc](https://github.com/mctlhq/mctl-portal/commit/24ce7bc13d5e21fbd96281e9d71a1bb958003053))
+* refuse an empty login for a customer that has one ([d7d943c](https://github.com/mctlhq/mctl-portal/commit/d7d943c967dd06dcefba6aa81d20f6a0c9e57c07))
+* **team-policy:** do not downgrade mixed-role users to viewer ([938086d](https://github.com/mctlhq/mctl-portal/commit/938086dae28c0e2e69957026e4731a5a6dee4575))
+* **team-policy:** do not downgrade mixed-role users to viewer ([e01bcaa](https://github.com/mctlhq/mctl-portal/commit/e01bcaa15aa81fd22837bf089de1cadb9da379d7)), closes [#101](https://github.com/mctlhq/mctl-portal/issues/101)
+
 ## [4.31.3](https://github.com/mctlhq/mctl-portal/compare/4.31.2...4.31.3) (2026-11-14)
 
 
