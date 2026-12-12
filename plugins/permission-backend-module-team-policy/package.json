@@ -18,7 +18,9 @@
     "@backstage/plugin-auth-node": "^0.7.1",
     "@backstage/plugin-catalog-backend": "^3.7.1",
     "@backstage/plugin-permission-common": "^0.9.9",
-    "@backstage/plugin-permission-node": "^0.11.0"
+    "@backstage/plugin-permission-node": "^0.11.0",
+    "@backstage/plugin-scaffolder-backend": "^4.0.0",
+    "@backstage/plugin-scaffolder-common": "^1.7.5"
   },
   "devDependencies": {
     "@backstage/cli": "^0.36.2"

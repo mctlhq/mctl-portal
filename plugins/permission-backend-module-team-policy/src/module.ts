@@ -20,6 +20,10 @@ import {
   catalogConditions,
   createCatalogConditionalDecision,
 } from '@backstage/plugin-catalog-backend/alpha';
+import {
+  createScaffolderActionConditionalDecision,
+  scaffolderActionConditions,
+} from '@backstage/plugin-scaffolder-backend/alpha';
 
 /**
  * Roles and enforcement strategy:
@@ -79,6 +83,25 @@ const VIEWER_DENIED_SCAFFOLDER_PERMISSIONS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * The scaffolder actions non-admin members may execute: exactly what the
+ * platform templates use. Everything else is refused, in template tasks and in
+ * dry runs alike.
+ *
+ * This matters because `POST /v2/dry-run` runs a template supplied by the
+ * caller and needs only `scaffolder.task.create`, and the built-in `fetch:*`
+ * actions read with the portal's GitHub App credentials, which are not scoped
+ * to the caller's tenant. Do not add an action here if it can read or write
+ * through an integration credential. A template that starts using a new action
+ * fails with "Unauthorized action" until the action is added.
+ */
+const MEMBER_SCAFFOLDER_ACTIONS = [
+  'catalog:fetch',
+  'http:backstage:request',
+  'mctl:auth:requireTeamAccess',
+  'mctl:workflow:submit',
+] as const;
+
+/**
  * Non-catalog permission names explicitly allowed for logged-in, non-admin
  * members. Anything not listed here (and not a catalog-entity resource
  * permission handled above) is denied by default — see module.test.ts and
@@ -126,7 +149,6 @@ const VIEWER_DENIED_SCAFFOLDER_PERMISSIONS: ReadonlySet<string> = new Set([
  * regression rather than the intended tightening.
  */
 const ALLOWED_NON_CATALOG_PERMISSIONS: ReadonlySet<string> = new Set([
-  'scaffolder.action.execute',
   'scaffolder.task.create',
   'scaffolder.task.read',
   'scaffolder.task.cancel',
@@ -274,6 +296,20 @@ export class TeamBasedPermissionPolicy implements PermissionPolicy {
 
       // Domain and Location are intentionally omitted → DENY for non-admins
       return createCatalogConditionalDecision(request.permission, { anyOf });
+    }
+
+    // Action execution is conditional on the action id. If the permission ever
+    // arrives without its resource type it falls through to the deny below.
+    if (
+      request.permission.name === 'scaffolder.action.execute' &&
+      isResourcePermission(request.permission, 'scaffolder-action')
+    ) {
+      const [first, ...rest] = MEMBER_SCAFFOLDER_ACTIONS.map(actionId =>
+        scaffolderActionConditions.hasActionId({ actionId }),
+      );
+      return createScaffolderActionConditionalDecision(request.permission, {
+        anyOf: [first, ...rest],
+      });
     }
 
     // Non-catalog permissions (scaffolder, kubernetes, search, notifications,
