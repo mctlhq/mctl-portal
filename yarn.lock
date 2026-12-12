@@ -6476,6 +6476,8 @@ __metadata:
     "@backstage/plugin-catalog-backend": "npm:^3.7.1"
     "@backstage/plugin-permission-common": "npm:^0.9.9"
     "@backstage/plugin-permission-node": "npm:^0.11.0"
+    "@backstage/plugin-scaffolder-backend": "npm:^4.0.0"
+    "@backstage/plugin-scaffolder-common": "npm:^1.7.5"
   languageName: unknown
   linkType: soft
 

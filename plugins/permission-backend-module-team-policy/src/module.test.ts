@@ -2,6 +2,10 @@ import { AuthorizeResult, createPermission } from '@backstage/plugin-permission-
 import { PolicyQuery, PolicyQueryUser, createConditionAuthorizer } from '@backstage/plugin-permission-node';
 import { BackstageCredentials } from '@backstage/backend-plugin-api';
 import { catalogConditions, permissionRules } from '@backstage/plugin-catalog-backend/alpha';
+import {
+  scaffolderActionConditions,
+} from '@backstage/plugin-scaffolder-backend/alpha';
+import { actionExecutePermission } from '@backstage/plugin-scaffolder-common/alpha';
 import { TeamBasedPermissionPolicy } from './module';
 
 // The exact same arm shape module.ts assembles for the global-admin-template
@@ -159,7 +163,6 @@ describe('TeamBasedPermissionPolicy', () => {
   // edge: names deliberately left out must stay out.
   describe('ALLOWED_NON_CATALOG_PERMISSIONS membership', () => {
     const ALLOWED = [
-      'scaffolder.action.execute',
       'scaffolder.task.create',
       'scaffolder.task.read',
       'scaffolder.task.cancel',
@@ -438,5 +441,58 @@ describe('viewer role detection and scaffolder denial', () => {
       fakeUser([...viewerRefs, 'group:default/beta']),
     );
     expect(mixed.result).toBe(AuthorizeResult.CONDITIONAL);
+  });
+});
+
+describe('scaffolder action execution', () => {
+  const run = (refs: string[]) =>
+    new TeamBasedPermissionPolicy(fakeLogger() as any).handle(
+      { permission: actionExecutePermission },
+      fakeUser(refs),
+    );
+  const condition = (actionId: string) =>
+    scaffolderActionConditions.hasActionId({ actionId });
+
+  it('limits a member to the actions the platform templates use', async () => {
+    expect(await run(['group:default/labs'])).toEqual({
+      result: AuthorizeResult.CONDITIONAL,
+      pluginId: 'scaffolder',
+      resourceType: 'scaffolder-action',
+      conditions: {
+        anyOf: [
+          condition('catalog:fetch'),
+          condition('http:backstage:request'),
+          condition('mctl:auth:requireTeamAccess'),
+          condition('mctl:workflow:submit'),
+        ],
+      },
+    });
+  });
+
+  it('denies a viewer outright', async () => {
+    expect(
+      await run(['group:default/labs', 'group:default/viewer-labs']),
+    ).toEqual({ result: AuthorizeResult.DENY });
+  });
+
+  it('leaves an admin unrestricted', async () => {
+    expect(await run(['group:default/admins-owners'])).toEqual({
+      result: AuthorizeResult.ALLOW,
+    });
+  });
+
+  it('denies the permission when it carries no resource type', async () => {
+    const decision = await new TeamBasedPermissionPolicy(
+      fakeLogger() as any,
+    ).handle(
+      {
+        permission: createPermission({
+          name: 'scaffolder.action.execute',
+          attributes: {},
+        }),
+      },
+      fakeUser(['group:default/labs']),
+    );
+    expect(decision).toEqual({ result: AuthorizeResult.DENY });
   });
 });
