@@ -10,7 +10,7 @@ permissions: {}
 
 jobs:
   claude-review:
-    uses: mctlhq/.github/.github/workflows/claude-review.yml@b6e1337a3565759a7b7784db50eaf5e9f15c8748
+    uses: mctlhq/.github/.github/workflows/claude-review.yml@13a3b10ac9b1e6062d2ca1548b01127b6a9f72c4
     permissions:
       contents: read
       pull-requests: write
