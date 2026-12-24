@@ -14,11 +14,7 @@ import {
   TenantExistsError,
   TenantStore,
 } from './tenantStore';
-import {
-  CreateTenantRequest,
-  InviteMemberRequest,
-  UpdateMemberRoleRequest,
-} from './types';
+import { CreateTenantRequest } from './types';
 import { dump as yamlDump } from 'js-yaml';
 import { buildTenantCatalogEntities } from './catalogEntities';
 import {
@@ -27,13 +23,22 @@ import {
   isGitHubLogin,
 } from './creatorPrincipal';
 import { createRateLimiters, RateLimits } from './rateLimit';
-import { CatalogKey, ROLES } from './memberKeys';
+import { CatalogKey } from './memberKeys';
 import {
   ZitadelGitHubCustomer,
   ZitadelCustomerError,
   ZitadelCustomerResolver,
 } from './zitadelCustomer';
 import { WorkspaceAccessReader } from './workspaceAccess';
+
+/** Where tenant membership is decided; the portal only mirrors it. */
+export const MEMBERS_SOURCE_OF_TRUTH =
+  'mctl-gitops: platform-gitops/tenants/<tenant>/values.yaml (tenant.members)';
+export const MEMBERS_MANAGED_IN_GITOPS_CODE = 'members_managed_in_gitops';
+export const MEMBERS_MANAGED_IN_GITOPS_MESSAGE =
+  'Tenant members cannot be changed in the portal. Membership is managed in ' +
+  'the mctl-gitops repository: open a pull request that edits tenant.members ' +
+  'in platform-gitops/tenants/<tenant>/values.yaml.';
 
 export interface RouterOptions {
   logger: LoggerService;
@@ -615,7 +620,8 @@ export function createRouter(opts: RouterOptions): Router {
   });
 
   // ── GET /check-user ───────────────────────────────────────────────────────
-  // Look up a GitHub user. Used by the frontend to validate username before invite.
+  // Look up a GitHub user. The portal UI no longer calls it: it served the
+  // invite form, which is gone now that members are managed in mctl-gitops.
   // Requires authentication.
   router.get(
     '/check-user',
@@ -1247,235 +1253,57 @@ export function createRouter(opts: RouterOptions): Router {
     },
   );
 
-  // ── POST /tenants/:name/members ───────────────────────────────────────────
-  // Invite a user to a tenant. Requires: tenant owner or admin.
+  // ── Member changes: refused ───────────────────────────────────────────────
+  // Membership has one source of truth: `tenant.members` in the tenant's
+  // values.yaml in mctl-gitops, which TenantSync copies into tenant_members.
+  // That table decides access inside the portal (the admins tenant, the OIDC
+  // groups, the secrets, domains and workflow backends), so a row written
+  // here would grant or keep access that no gitops reviewer saw
+  // (mctl-portal#193). Invite, remove and change-role therefore write
+  // nothing and point at the file instead.
+  const refuseMemberChange =
+    (allow: string) => async (req: Request, res: Response) => {
+      const auth = await resolveAuth(
+        req,
+        httpAuth,
+        userInfo,
+        landingPageToken,
+        store,
+      );
+      if (!auth.authorized) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      logger.info(
+        `[tenant-backend] ${req.method} member change on tenant '${
+          req.params.name
+        }' refused for ${
+          auth.userId ?? auth.callerInfo
+        }: membership is managed in mctl-gitops`,
+      );
+      res.setHeader('Allow', allow);
+      res.status(405).json({
+        error: MEMBERS_MANAGED_IN_GITOPS_MESSAGE,
+        code: MEMBERS_MANAGED_IN_GITOPS_CODE,
+        managedIn: MEMBERS_SOURCE_OF_TRUTH,
+      });
+    };
+
   router.post(
     '/tenants/:name/members',
     limit.write,
-    async (req: Request, res: Response) => {
-      const { name } = req.params;
-      const auth = await resolveAuth(
-        req,
-        httpAuth,
-        userInfo,
-        landingPageToken,
-        store,
-      );
-      if (!auth.authorized) {
-        res.status(401).json({ error: 'Authentication required' });
-        return;
-      }
-      try {
-        // Check access: admin or owner of this tenant
-        if (!auth.isAdmin) {
-          if (!auth.userId) {
-            res.status(403).json({ error: 'Access denied' });
-            return;
-          }
-          const membership = await store.getMemberByTenant(name, auth.userId);
-          if (!membership || membership.role !== 'owner') {
-            res
-              .status(403)
-              .json({ error: 'Only tenant owners can invite members' });
-            return;
-          }
-        }
-
-        const body: InviteMemberRequest = req.body;
-        if (!body.userId || typeof body.userId !== 'string') {
-          res.status(400).json({ error: 'userId is required' });
-          return;
-        }
-        const userId = body.userId.toLowerCase().trim();
-        // The shape TenantSync holds values.yaml members to (seedMemberOf): a
-        // looser one would invite someone the next sync then skips.
-        if (!isGitHubLogin(userId)) {
-          res.status(400).json({ error: 'Invalid GitHub username format' });
-          return;
-        }
-        const role = body.role ?? 'developer';
-        if (!(ROLES as readonly string[]).includes(role)) {
-          res
-            .status(400)
-            .json({ error: 'role must be owner, developer, or viewer' });
-          return;
-        }
-
-        // Validate that the GitHub user actually exists
-        try {
-          const ghUser = await lookupGithubUser(userId);
-          if (ghUser === null) {
-            res
-              .status(400)
-              .json({ error: `GitHub user '${userId}' not found` });
-            return;
-          }
-          // Use canonical casing from GitHub
-          // (userId is already lowercased above, but GitHub login is canonical)
-        } catch (ghErr: any) {
-          // GitHub API unavailable — log and allow through (best-effort)
-          logger.warn(
-            `[tenant-backend] Could not verify GitHub user '${userId}' (allowing anyway): ${ghErr?.message}`,
-          );
-        }
-
-        await store.addMember({
-          tenantName: name,
-          userId,
-          role,
-          invitedAt: new Date().toISOString(),
-          invitedBy: auth.userId ?? auth.callerInfo,
-        });
-
-        logger.info(
-          `[tenant-backend] User '${userId}' invited to tenant '${name}' as ${role} by ${
-            auth.userId ?? auth.callerInfo
-          }`,
-        );
-        res
-          .status(201)
-          .json({ message: `User '${userId}' invited as ${role}` });
-      } catch (err: any) {
-        logger.error(
-          `[tenant-backend] POST /tenants/${name}/members error: ${err}`,
-        );
-        if (err?.message?.includes('already a member')) {
-          res.status(409).json({ error: err.message });
-          return;
-        }
-        res
-          .status(500)
-          .json({ error: String(err?.message ?? 'Internal error') });
-      }
-    },
+    refuseMemberChange('GET'),
   );
-
-  // ── DELETE /tenants/:name/members/:userId ─────────────────────────────────
-  // Remove a member from a tenant. Requires: tenant owner or admin.
+  // Nothing is allowed on a single member: the list is the only read.
   router.delete(
     '/tenants/:name/members/:userId',
     limit.write,
-    async (req: Request, res: Response) => {
-      const { name, userId } = req.params;
-      const auth = await resolveAuth(
-        req,
-        httpAuth,
-        userInfo,
-        landingPageToken,
-        store,
-      );
-      if (!auth.authorized) {
-        res.status(401).json({ error: 'Authentication required' });
-        return;
-      }
-      try {
-        if (!auth.isAdmin) {
-          if (!auth.userId) {
-            res.status(403).json({ error: 'Access denied' });
-            return;
-          }
-          const membership = await store.getMemberByTenant(name, auth.userId);
-          if (!membership || membership.role !== 'owner') {
-            res
-              .status(403)
-              .json({ error: 'Only tenant owners can remove members' });
-            return;
-          }
-          // Owner can't remove themselves if they're the only owner
-          if (userId === auth.userId) {
-            const members = await store.listMembers(name);
-            const owners = members.filter(m => m.role === 'owner');
-            if (owners.length <= 1) {
-              res
-                .status(400)
-                .json({ error: 'Cannot remove the only owner of a tenant' });
-              return;
-            }
-          }
-        }
-        await store.removeMember(name, userId);
-        logger.info(
-          `[tenant-backend] User '${userId}' removed from tenant '${name}'`,
-        );
-        res.status(204).send();
-      } catch (err: any) {
-        logger.error(
-          `[tenant-backend] DELETE /tenants/${name}/members/${userId} error: ${err}`,
-        );
-        res.status(500).json({ error: 'Internal error' });
-      }
-    },
+    refuseMemberChange(''),
   );
-
-  // ── PUT /tenants/:name/members/:userId/role ────────────────────────────────
-  // Change a member's role. Requires: tenant owner or admin.
   router.put(
     '/tenants/:name/members/:userId/role',
     limit.write,
-    async (req: Request, res: Response) => {
-      const { name, userId } = req.params;
-      const auth = await resolveAuth(
-        req,
-        httpAuth,
-        userInfo,
-        landingPageToken,
-        store,
-      );
-      if (!auth.authorized) {
-        res.status(401).json({ error: 'Authentication required' });
-        return;
-      }
-      try {
-        if (!auth.isAdmin) {
-          if (!auth.userId) {
-            res.status(403).json({ error: 'Access denied' });
-            return;
-          }
-          const membership = await store.getMemberByTenant(name, auth.userId);
-          if (!membership || membership.role !== 'owner') {
-            res
-              .status(403)
-              .json({ error: 'Only tenant owners can change roles' });
-            return;
-          }
-        }
-        const body: UpdateMemberRoleRequest = req.body;
-        const { role } = body;
-        if (!role || !(ROLES as readonly string[]).includes(role)) {
-          res
-            .status(400)
-            .json({ error: 'role must be owner, developer, or viewer' });
-          return;
-        }
-        // A tenant must keep an owner, whoever asks: demoting the last one
-        // leaves nobody able to manage members (DELETE has the same rule).
-        if (role !== 'owner') {
-          const members = await store.listMembers(name);
-          const target = members.find(
-            m => m.userId.toLowerCase() === userId.toLowerCase(),
-          );
-          const owners = members.filter(m => m.role === 'owner');
-          if (target?.role === 'owner' && owners.length <= 1) {
-            res
-              .status(400)
-              .json({ error: 'Cannot demote the only owner of a tenant' });
-            return;
-          }
-        }
-        await store.updateMemberRole(name, userId, role);
-        logger.info(
-          `[tenant-backend] Role of '${userId}' in '${name}' changed to ${role} by ${
-            auth.userId ?? auth.callerInfo
-          }`,
-        );
-        res.json({ message: `Role updated to ${role}` });
-      } catch (err: any) {
-        logger.error(
-          `[tenant-backend] PUT /tenants/${name}/members/${userId}/role error: ${err}`,
-        );
-        res.status(500).json({ error: 'Internal error' });
-      }
-    },
+    refuseMemberChange(''),
   );
 
   // ── GET /backstage/catalog.yaml ────────────────────────────────────────────

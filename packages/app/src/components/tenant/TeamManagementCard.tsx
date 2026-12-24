@@ -1,31 +1,21 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
-  Avatar,
   Box,
-  Button,
   Card,
   CardContent,
   CardHeader,
   Chip,
   CircularProgress,
   Divider,
-  FormControl,
   IconButton,
-  MenuItem,
-  Select,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableRow,
-  TextField,
   Tooltip,
   Typography,
 } from '@material-ui/core';
-import CheckCircleIcon from '@material-ui/icons/CheckCircle';
-import DeleteIcon from '@material-ui/icons/Delete';
-import ErrorIcon from '@material-ui/icons/Error';
-import PersonAddIcon from '@material-ui/icons/PersonAdd';
 import RefreshIcon from '@material-ui/icons/Refresh';
 import { makeStyles } from '@material-ui/core/styles';
 import { useEntity } from '@backstage/plugin-catalog-react';
@@ -35,7 +25,6 @@ import {
   useApi,
   identityApiRef,
 } from '@backstage/core-plugin-api';
-import { useIsAdmin } from '../../hooks/useIsAdmin';
 import { usePlatformConfig } from '../../platformConfig';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -50,36 +39,13 @@ interface TenantMember {
   invitedBy: string;
 }
 
-interface GithubUserPreview {
-  exists: boolean | null; // null = API unavailable
-  login?: string;
-  name?: string | null;
-  avatarUrl?: string;
-  error?: string;
-}
-
-// ─── Guard ────────────────────────────────────────────────────────────────────
-
 /**
- * Invite is enabled only once the lookup for the typed login has answered:
- * the user exists, or the lookup could not reach GitHub (exists null). While
- * the 400 ms debounce runs there is no answer yet (preview null), so a login
- * that does not exist cannot be invited in that window.
+ * Where membership is decided. The portal only mirrors it: `tenant.members`
+ * in this file is synced into the portal, and every change to it is a
+ * reviewed pull request (mctl-portal#193).
  */
-export function inviteAllowed(s: {
-  inviting: boolean;
-  username: string;
-  lookingUp: boolean;
-  userPreview: GithubUserPreview | null;
-}): boolean {
-  return (
-    !s.inviting &&
-    s.username.trim().length > 0 &&
-    !s.lookingUp &&
-    s.userPreview !== null &&
-    (s.userPreview.exists === true || s.userPreview.exists === null)
-  );
-}
+export const membersSourceFile = (tenantName: string): string =>
+  `platform-gitops/tenants/${tenantName}/values.yaml`;
 
 export const isTenantResource = (entity: any): boolean =>
   entity?.kind === 'Resource' &&
@@ -107,19 +73,9 @@ const useStyles = makeStyles(theme => ({
     backgroundColor: theme.palette.grey[500],
     color: '#fff',
   },
-  inviteRow: {
-    display: 'flex',
-    gap: theme.spacing(1),
-    alignItems: 'flex-start',
+  managedNote: {
     marginTop: theme.spacing(2),
-    flexWrap: 'wrap',
-  },
-  usernameInput: {
-    flexGrow: 1,
-    minWidth: 180,
-  },
-  roleSelect: {
-    minWidth: 120,
+    color: theme.palette.text.secondary,
   },
   emptyState: {
     padding: theme.spacing(4),
@@ -132,37 +88,7 @@ const useStyles = makeStyles(theme => ({
     textDecoration: 'none',
     '&:hover': { textDecoration: 'underline' },
   },
-  userPreview: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: theme.spacing(1),
-    padding: theme.spacing(0.75, 1),
-    borderRadius: theme.shape.borderRadius,
-    border: `1px solid ${theme.palette.success?.main ?? '#4caf50'}`,
-    marginTop: theme.spacing(1),
-  },
-  userPreviewError: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: theme.spacing(0.5),
-    marginTop: theme.spacing(0.5),
-    color: theme.palette.error.main,
-    fontSize: '0.8rem',
-  },
 }));
-
-// ─── Username lookup state shown at the end of the invite field ──────────────
-
-function lookupAdornment(lookingUp: boolean, exists?: boolean | null) {
-  if (lookingUp) return <CircularProgress size={16} />;
-  if (exists === true) {
-    return <CheckCircleIcon style={{ color: '#4caf50', fontSize: 18 }} />;
-  }
-  if (exists === false) {
-    return <ErrorIcon color="error" style={{ fontSize: 18 }} />;
-  }
-  return null;
-}
 
 // ─── Role chip helper ─────────────────────────────────────────────────────────
 
@@ -193,8 +119,6 @@ export const TeamManagementCard = () => {
   const identityApi = useApi(identityApiRef);
   const { argocdBaseUrl } = usePlatformConfig();
 
-  const isAdmin = useIsAdmin();
-
   const tenantName = entity?.metadata?.annotations?.['mctl.me/tenant-name'] ?? entity?.metadata?.name ?? '';
 
   const [members, setMembers] = useState<TenantMember[]>([]);
@@ -202,17 +126,6 @@ export const TeamManagementCard = () => {
   const [error, setError] = useState<string | null>(null);
   const [currentUserId, setCurrentUserId] = useState<string | undefined>();
   const [currentRole, setCurrentRole] = useState<Role | null>(null);
-
-  // Invite form state
-  const [inviteUsername, setInviteUsername] = useState('');
-  const [inviteRole, setInviteRole] = useState<Role>('developer');
-  const [inviting, setInviting] = useState(false);
-  const [inviteError, setInviteError] = useState<string | null>(null);
-
-  // GitHub user lookup state
-  const [userPreview, setUserPreview] = useState<GithubUserPreview | null>(null);
-  const [lookingUp, setLookingUp] = useState(false);
-  const lookupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Load current user identity
   useEffect(() => {
@@ -250,109 +163,6 @@ export const TeamManagementCard = () => {
   useEffect(() => {
     loadMembers();
   }, [loadMembers]);
-
-  // Debounced GitHub user lookup
-  const lookupUser = useCallback(async (username: string) => {
-    if (!username.trim()) {
-      setUserPreview(null);
-      return;
-    }
-    setLookingUp(true);
-    setUserPreview(null);
-    try {
-      const baseUrl = await discoveryApi.getBaseUrl('tenant-management');
-      const resp = await fetch(`${baseUrl}/check-user?username=${encodeURIComponent(username.trim().toLowerCase())}`);
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const data: GithubUserPreview = await resp.json();
-      setUserPreview(data);
-    } catch {
-      setUserPreview({ exists: null, error: 'Could not reach GitHub API' });
-    } finally {
-      setLookingUp(false);
-    }
-  }, [discoveryApi, fetch]);
-
-  const handleUsernameChange = (value: string) => {
-    setInviteUsername(value);
-    setInviteError(null);
-    setUserPreview(null);
-
-    if (lookupTimerRef.current) clearTimeout(lookupTimerRef.current);
-    const trimmed = value.trim();
-    if (trimmed.length >= 1) {
-      lookupTimerRef.current = setTimeout(() => lookupUser(trimmed), 400);
-    }
-  };
-
-  const canManage = currentRole === 'owner' || isAdmin;
-
-  const canInvite = inviteAllowed({ inviting, username: inviteUsername, lookingUp, userPreview });
-
-  const handleInvite = async () => {
-    const username = inviteUsername.trim().toLowerCase();
-    if (!username) return;
-    setInviting(true);
-    setInviteError(null);
-    try {
-      const baseUrl = await discoveryApi.getBaseUrl('tenant-management');
-      const resp = await fetch(`${baseUrl}/tenants/${tenantName}/members`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: username, role: inviteRole }),
-      });
-      if (!resp.ok) {
-        const body = await resp.json();
-        throw new Error(body.error ?? `HTTP ${resp.status}`);
-      }
-      setInviteUsername('');
-      setUserPreview(null);
-      await loadMembers();
-    } catch (err: any) {
-      setInviteError(err.message ?? 'Failed to invite user');
-    } finally {
-      setInviting(false);
-    }
-  };
-
-  const handleRemove = async (userId: string) => {
-    // eslint-disable-next-line no-alert -- a plain confirmation is enough here
-    if (!window.confirm(`Remove ${userId} from this team?`)) return;
-    try {
-      const baseUrl = await discoveryApi.getBaseUrl('tenant-management');
-      const resp = await fetch(
-        `${baseUrl}/tenants/${tenantName}/members/${userId}`,
-        { method: 'DELETE' },
-      );
-      if (!resp.ok) {
-        const body = await resp.json();
-        throw new Error(body.error ?? `HTTP ${resp.status}`);
-      }
-      await loadMembers();
-    } catch (err: any) {
-      setError(err.message ?? 'Failed to remove member');
-    }
-  };
-
-  const handleRoleChange = async (userId: string, newRole: Role) => {
-    try {
-      const baseUrl = await discoveryApi.getBaseUrl('tenant-management');
-      const resp = await fetch(
-        `${baseUrl}/tenants/${tenantName}/members/${userId}/role`,
-        {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ role: newRole }),
-        },
-      );
-      if (!resp.ok) {
-        const body = await resp.json();
-        throw new Error(body.error ?? `HTTP ${resp.status}`);
-      }
-      await loadMembers();
-    } catch (err: any) {
-      setError(err.message ?? 'Failed to update role');
-    }
-  };
 
   if (!tenantName) {
     return (
@@ -424,9 +234,8 @@ export const TeamManagementCard = () => {
               <TableRow>
                 <TableCell>GitHub Username</TableCell>
                 <TableCell>Role</TableCell>
-                <TableCell>Invited By</TableCell>
+                <TableCell>Added By</TableCell>
                 <TableCell>Since</TableCell>
-                {canManage && <TableCell align="right">Actions</TableCell>}
               </TableRow>
             </TableHead>
             <TableBody>
@@ -456,21 +265,7 @@ export const TeamManagementCard = () => {
                     </Box>
                   </TableCell>
                   <TableCell>
-                    {canManage && member.userId !== currentUserId ? (
-                      <FormControl size="small">
-                        <Select
-                          value={member.role}
-                          onChange={e => handleRoleChange(member.userId, e.target.value as Role)}
-                          disableUnderline
-                        >
-                          <MenuItem value="owner">owner</MenuItem>
-                          <MenuItem value="developer">developer</MenuItem>
-                          <MenuItem value="viewer">viewer</MenuItem>
-                        </Select>
-                      </FormControl>
-                    ) : (
-                      <RoleChip role={member.role} />
-                    )}
+                    <RoleChip role={member.role} />
                   </TableCell>
                   <TableCell>
                     <Typography variant="body2" color="textSecondary">
@@ -482,109 +277,26 @@ export const TeamManagementCard = () => {
                       {new Date(member.invitedAt).toLocaleDateString()}
                     </Typography>
                   </TableCell>
-                  {canManage && (
-                    <TableCell align="right">
-                      {member.userId !== currentUserId && (
-                        <Tooltip title="Remove from team">
-                          <IconButton
-                            size="small"
-                            onClick={() => handleRemove(member.userId)}
-                          >
-                            <DeleteIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      )}
-                    </TableCell>
-                  )}
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         )}
 
-        {/* Invite form — owners only */}
-        {canManage && (
-          <>
-            <Divider style={{ marginTop: 16, marginBottom: 8 }} />
-            <Typography variant="subtitle2" gutterBottom>
-              Invite a new member
-            </Typography>
-            <Box className={classes.inviteRow}>
-              <Box className={classes.usernameInput}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  variant="outlined"
-                  placeholder="GitHub username"
-                  value={inviteUsername}
-                  onChange={e => handleUsernameChange(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter' && canInvite) handleInvite(); }}
-                  disabled={inviting}
-                  InputProps={{
-                    endAdornment: lookupAdornment(lookingUp, userPreview?.exists),
-                  }}
-                />
-                {/* User preview */}
-                {userPreview?.exists === true && (
-                  <Box className={classes.userPreview}>
-                    <Avatar
-                      src={userPreview.avatarUrl}
-                      alt={userPreview.login}
-                      style={{ width: 24, height: 24 }}
-                    />
-                    <Typography variant="body2">
-                      <strong>{userPreview.login}</strong>
-                      {userPreview.name && (
-                        <span style={{ color: 'inherit', opacity: 0.7 }}>{' '}({userPreview.name})</span>
-                      )}
-                    </Typography>
-                    <a
-                      href={`https://github.com/${userPreview.login}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={classes.argoLink}
-                      style={{ marginLeft: 'auto' }}
-                    >
-                      GitHub ↗
-                    </a>
-                  </Box>
-                )}
-                {userPreview?.exists === false && (
-                  <Box className={classes.userPreviewError}>
-                    <ErrorIcon style={{ fontSize: 14 }} />
-                    <span>GitHub user not found</span>
-                  </Box>
-                )}
-              </Box>
-              <FormControl variant="outlined" size="small" className={classes.roleSelect}>
-                <Select
-                  value={inviteRole}
-                  onChange={e => setInviteRole(e.target.value as Role)}
-                  disabled={inviting}
-                >
-                  <MenuItem value="owner">Owner</MenuItem>
-                  <MenuItem value="developer">Developer</MenuItem>
-                  <MenuItem value="viewer">Viewer</MenuItem>
-                </Select>
-              </FormControl>
-              <Button
-                variant="contained"
-                color="primary"
-                size="small"
-                startIcon={inviting ? <CircularProgress size={14} /> : <PersonAddIcon />}
-                onClick={handleInvite}
-                disabled={!canInvite}
-              >
-                Invite
-              </Button>
-            </Box>
-            {inviteError && (
-              <Typography color="error" variant="body2" style={{ marginTop: 8 }}>
-                {inviteError}
-              </Typography>
-            )}
-          </>
-        )}
+        {/* Read-only: membership is decided in mctl-gitops, not here. */}
+        <Divider style={{ marginTop: 16, marginBottom: 8 }} />
+        <Typography
+          variant="body2"
+          className={classes.managedNote}
+          data-testid="members-managed-in-gitops"
+        >
+          This list is read-only. Members are managed in the{' '}
+          <code>mctl-gitops</code> repository: to add or remove a member, or to
+          change a role, open a pull request that edits{' '}
+          <code>tenant.members</code> in{' '}
+          <code>{membersSourceFile(tenantName)}</code>. The change shows up
+          here after it is merged and synced.
+        </Typography>
       </CardContent>
     </Card>
   );

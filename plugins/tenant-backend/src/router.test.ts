@@ -2,9 +2,20 @@ import { CustomerDeletionConflictError } from './customerDeletionSchema';
 import express from 'express';
 import { Server } from 'http';
 import { AddressInfo } from 'net';
-import { createRouter, staticTokenEquals, RouterOptions } from './router';
+import knexLib, { Knex } from 'knex';
+import {
+  createRouter,
+  staticTokenEquals,
+  RouterOptions,
+  MEMBERS_MANAGED_IN_GITOPS_CODE,
+  MEMBERS_SOURCE_OF_TRUTH,
+} from './router';
 import { CreatorPrincipalError } from './creatorPrincipal';
-import { CustomerHasTenantError, TenantExistsError } from './tenantStore';
+import {
+  CustomerHasTenantError,
+  TenantExistsError,
+  TenantStore,
+} from './tenantStore';
 import { ZitadelCustomerError } from './zitadelCustomer';
 
 // /backstage/catalog.yaml serves PII (contact emails, member lists) and is
@@ -567,25 +578,6 @@ describe('tenant data is scoped to members, admins and real users', () => {
     expect(body.tenant).toEqual({ name: 'labs' });
     expect(JSON.stringify(body)).not.toContain('owner@example.com');
   });
-
-  // The same shape TenantSync holds values.yaml members to: a looser one
-  // would invite someone the next sync skips.
-  it.each([['a--b'], ['-ab'], ['ab-'], ['prn_01m45dr1gwc87109eh88vbjx25']])(
-    'refuses to invite %p, which is not a GitHub login',
-    async userId => {
-      const base = await startApp();
-      const res = await fetch(`${base}/tenants/labs/members`, {
-        method: 'POST',
-        headers: {
-          'x-test-caller': 'user:root',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ userId, role: 'developer' }),
-      });
-      expect(res.status).toBe(400);
-      expect((await res.json()).error).toBe('Invalid GitHub username format');
-    },
-  );
 
   it('shows members and admins the full tenant', async () => {
     const base = await startApp();
@@ -1363,30 +1355,73 @@ describe('landing JWT expiry', () => {
   });
 });
 
-// PUT /members/:userId/role must not leave a tenant without an owner.
-describe('role change keeps an owner', () => {
+// Membership is decided in mctl-gitops (tenant.members in the tenant's
+// values.yaml) and mirrored into tenant_members, which decides access in the
+// portal. A portal-side write would be access no gitops reviewer saw
+// (mctl-portal#193), so invite, remove and change-role refuse and write
+// nothing. A real store on SQLite, so "unchanged" is read from the table.
+describe('tenant members are read-only in the portal', () => {
   let server: Server | undefined;
-  const updateMemberRole = jest.fn().mockResolvedValue(undefined);
+  let knex: Knex | undefined;
   afterEach(async () => {
-    updateMemberRole.mockClear();
     if (server) {
       const closing = server;
       server = undefined;
       await new Promise(r => closing.close(r));
     }
+    await knex?.destroy();
+    knex = undefined;
   });
-  function startApp(members: Array<{ userId: string; role: string }>): Promise<string> {
+
+  const rows = () =>
+    knex!('tenant_members')
+      .select('tenant_name', 'user_id', 'role', 'invited_by', 'catalog_key')
+      .orderBy(['tenant_name', 'user_id']);
+
+  async function startApp(): Promise<string> {
+    knex = knexLib({
+      client: 'better-sqlite3',
+      connection: ':memory:',
+      useNullAsDefault: true,
+    });
+    const logger = {
+      info: jest.fn(),
+      warn: jest.fn(),
+      error: jest.fn(),
+      debug: jest.fn(),
+      child: jest.fn(),
+    };
+    const store = new TenantStore(
+      { getClient: async () => knex } as any,
+      logger as any,
+    );
+    await store.init();
+    // As TenantSync leaves it: every row comes from a values.yaml.
+    for (const [tenant, userId, role] of [
+      ['admins', 'root', 'owner'],
+      ['labs', 'alice', 'owner'],
+      ['labs', 'bob', 'developer'],
+    ]) {
+      await store.seedMember(tenant, { userId, role, catalogKey: 'login' });
+    }
     const options = {
-      logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), child: jest.fn() },
-      httpAuth: { credentials: jest.fn().mockResolvedValue({ principal: { type: 'user' } }) },
-      userInfo: { getUserInfo: jest.fn().mockResolvedValue({ ownershipEntityRefs: ['user:default/alice'] }) },
-      store: {
-        getMemberByTenant: jest.fn(async (tenant: string, user: string) =>
-          tenant === 'admins' ? undefined : members.find(m => m.userId === user),
-        ),
-        listMembers: jest.fn().mockResolvedValue(members),
-        updateMemberRole,
+      logger,
+      httpAuth: {
+        credentials: jest.fn(async (req: any) => {
+          const caller = String(req.headers['x-test-caller'] ?? '');
+          if (!caller) throw new Error('no creds');
+          return {
+            principal: { type: 'user', userEntityRef: `user:default/${caller}` },
+          };
+        }),
       },
+      userInfo: {
+        getUserInfo: jest.fn(async (c: any) => ({
+          userEntityRef: c.principal.userEntityRef,
+          ownershipEntityRefs: [c.principal.userEntityRef],
+        })),
+      },
+      store,
       argoClient: {},
       argoNamespace: 'argo-workflows',
       getGithubToken: jest.fn(),
@@ -1395,27 +1430,98 @@ describe('role change keeps an owner', () => {
     app.use(express.json());
     app.use(createRouter(options));
     return new Promise(resolve => {
-      server = app.listen(0, () => resolve(`http://127.0.0.1:${(server!.address() as AddressInfo).port}`));
+      server = app.listen(0, '127.0.0.1', () =>
+        resolve(`http://127.0.0.1:${(server!.address() as AddressInfo).port}`),
+      );
     });
   }
-  const put = (base: string, user: string, role: string) =>
-    fetch(`${base}/tenants/labs/members/${user}/role`, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ role }),
-    });
 
-  it('refuses to demote the only owner (old code answered 200 and left 0 owners)', async () => {
-    const base = await startApp([{ userId: 'alice', role: 'owner' }, { userId: 'bob', role: 'developer' }]);
-    expect((await put(base, 'alice', 'viewer')).status).toBe(400);
-    expect((await put(base, 'Alice', 'developer')).status).toBe(400);
-    expect(updateMemberRole).not.toHaveBeenCalled();
+  const MUTATIONS: Array<[string, string, string, unknown]> = [
+    ['POST', '/tenants/labs/members', 'GET', { userId: 'mallory', role: 'owner' }],
+    ['POST', '/tenants/labs/members', 'GET', { userId: 'bob', role: 'owner' }],
+    ['DELETE', '/tenants/labs/members/bob', '', undefined],
+    ['PUT', '/tenants/labs/members/bob/role', '', { role: 'owner' }],
+    ['PUT', '/tenants/labs/members/alice/role', '', { role: 'viewer' }],
+  ];
+
+  // The tenant's own owner and a platform admin are who the old handlers let
+  // through; both are refused now.
+  describe.each(['alice', 'root'])('for caller %s', caller => {
+    it.each(MUTATIONS)(
+      '%s %s is refused and the table is unchanged',
+      async (method, route, allow, body) => {
+        const base = await startApp();
+        const before = await rows();
+        expect(before).toHaveLength(3);
+
+        const res = await fetch(`${base}${route}`, {
+          method,
+          headers: {
+            'x-test-caller': caller,
+            'content-type': 'application/json',
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+
+        expect(res.status).toBe(405);
+        expect(res.headers.get('allow')).toBe(allow);
+        const answer = await res.json();
+        expect(answer.code).toBe(MEMBERS_MANAGED_IN_GITOPS_CODE);
+        expect(answer.error).toContain('mctl-gitops');
+        expect(answer.error).toContain(
+          'platform-gitops/tenants/<tenant>/values.yaml',
+        );
+        expect(answer.managedIn).toBe(MEMBERS_SOURCE_OF_TRUTH);
+        expect(await rows()).toEqual(before);
+      },
+    );
   });
 
-  it('allows demoting an owner when another owner remains, and changing non-owners', async () => {
-    const base = await startApp([{ userId: 'alice', role: 'owner' }, { userId: 'carol', role: 'owner' }, { userId: 'bob', role: 'developer' }]);
-    expect((await put(base, 'alice', 'viewer')).status).toBe(200);
-    expect((await put(base, 'bob', 'viewer')).status).toBe(200);
-    expect(updateMemberRole).toHaveBeenCalledTimes(2);
+  it('still answers 401, not the refusal, to a caller with no credentials', async () => {
+    const base = await startApp();
+    for (const [method, route] of MUTATIONS) {
+      const res = await fetch(`${base}${route}`, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        body: method === 'DELETE' ? undefined : '{}',
+      });
+      expect(res.status).toBe(401);
+    }
+  });
+
+  it('still lists the members for a member and for an admin', async () => {
+    const base = await startApp();
+    for (const caller of ['bob', 'root']) {
+      const res = await fetch(`${base}/tenants/labs/members`, {
+        headers: { 'x-test-caller': caller },
+      });
+      expect(res.status).toBe(200);
+      const { members } = await res.json();
+      expect(
+        members.map((m: any) => [m.userId, m.role, m.invitedBy]),
+      ).toEqual([
+        ['alice', 'owner', 'system'],
+        ['bob', 'developer', 'system'],
+      ]);
+    }
+  });
+
+  it('still refuses the member list to a non-member', async () => {
+    const base = await startApp();
+    const res = await fetch(`${base}/tenants/labs/members`, {
+      headers: { 'x-test-caller': 'mallory' },
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it("still reports the caller's own tenant and role", async () => {
+    const base = await startApp();
+    const res = await fetch(`${base}/me/tenant`, {
+      headers: { 'x-test-caller': 'bob' },
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.role).toBe('developer');
+    expect(body.tenants).toEqual([{ tenantName: 'labs', role: 'developer' }]);
   });
 });
