@@ -16,6 +16,7 @@ import {
   Tooltip,
   Typography,
 } from '@material-ui/core';
+import DeleteIcon from '@material-ui/icons/Delete';
 import RefreshIcon from '@material-ui/icons/Refresh';
 import { makeStyles } from '@material-ui/core/styles';
 import { useEntity } from '@backstage/plugin-catalog-react';
@@ -25,6 +26,7 @@ import {
   useApi,
   identityApiRef,
 } from '@backstage/core-plugin-api';
+import { useIsAdmin } from '../../hooks/useIsAdmin';
 import { usePlatformConfig } from '../../platformConfig';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -118,12 +120,18 @@ export const TeamManagementCard = () => {
   const { fetch } = useApi(fetchApiRef);
   const identityApi = useApi(identityApiRef);
   const { argocdBaseUrl } = usePlatformConfig();
+  // Only decides whether the remove button is drawn; the backend decides who
+  // may remove (mctl-portal#193).
+  const isAdmin = useIsAdmin();
 
   const tenantName = entity?.metadata?.annotations?.['mctl.me/tenant-name'] ?? entity?.metadata?.name ?? '';
 
   const [members, setMembers] = useState<TenantMember[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const [removeNotice, setRemoveNotice] = useState<string | null>(null);
   const [currentUserId, setCurrentUserId] = useState<string | undefined>();
   const [currentRole, setCurrentRole] = useState<Role | null>(null);
 
@@ -163,6 +171,45 @@ export const TeamManagementCard = () => {
   useEffect(() => {
     loadMembers();
   }, [loadMembers]);
+
+  const handleRemove = async (userId: string) => {
+    if (
+      // eslint-disable-next-line no-alert -- a plain confirmation is enough here
+      !window.confirm(
+        `Remove ${userId} from tenant ${tenantName} in the portal? If the ` +
+          'entry is still in mctl-gitops, the next sync adds the member back.',
+      )
+    ) {
+      return;
+    }
+    setRemoving(true);
+    setRemoveError(null);
+    setRemoveNotice(null);
+    try {
+      const baseUrl = await discoveryApi.getBaseUrl('tenant-management');
+      const resp = await fetch(
+        `${baseUrl}/tenants/${encodeURIComponent(
+          tenantName,
+        )}/members/${encodeURIComponent(userId)}`,
+        { method: 'DELETE' },
+      );
+      const body = await resp.json().catch(() => null);
+      // Only an answer that names the removed member is a removal.
+      if (!resp.ok || !body?.removed) {
+        throw new Error(
+          body?.error ?? `The removal was not confirmed (HTTP ${resp.status})`,
+        );
+      }
+      setRemoveNotice(`${userId}: ${body.message ?? 'removed'}`);
+      // The row is gone even if the reload below fails.
+      setMembers(prev => prev.filter(m => m.userId !== userId));
+      await loadMembers();
+    } catch (err: any) {
+      setRemoveError(err.message ?? 'Failed to remove member');
+    } finally {
+      setRemoving(false);
+    }
+  };
 
   if (!tenantName) {
     return (
@@ -222,6 +269,27 @@ export const TeamManagementCard = () => {
           </Typography>
         )}
 
+        {removeError && (
+          <Typography
+            color="error"
+            variant="body2"
+            gutterBottom
+            data-testid="member-remove-error"
+          >
+            {removeError}
+          </Typography>
+        )}
+
+        {removeNotice && (
+          <Typography
+            variant="body2"
+            gutterBottom
+            data-testid="member-remove-notice"
+          >
+            {removeNotice}
+          </Typography>
+        )}
+
         {!loading && !error && members.length === 0 && (
           <Typography variant="body2" className={classes.emptyState}>
             No team members yet.
@@ -236,6 +304,7 @@ export const TeamManagementCard = () => {
                 <TableCell>Role</TableCell>
                 <TableCell>Added By</TableCell>
                 <TableCell>Since</TableCell>
+                {isAdmin && <TableCell align="right">Actions</TableCell>}
               </TableRow>
             </TableHead>
             <TableBody>
@@ -277,20 +346,38 @@ export const TeamManagementCard = () => {
                       {new Date(member.invitedAt).toLocaleDateString()}
                     </Typography>
                   </TableCell>
+                  {isAdmin && (
+                    <TableCell align="right">
+                      {member.userId !== currentUserId && (
+                        <Tooltip title="Remove from the portal">
+                          <span>
+                            <IconButton
+                              size="small"
+                              aria-label={`Remove ${member.userId}`}
+                              disabled={removing}
+                              onClick={() => handleRemove(member.userId)}
+                            >
+                              <DeleteIcon fontSize="small" />
+                            </IconButton>
+                          </span>
+                        </Tooltip>
+                      )}
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         )}
 
-        {/* Read-only: membership is decided in mctl-gitops, not here. */}
+        {/* Membership is decided in mctl-gitops, not here. */}
         <Divider style={{ marginTop: 16, marginBottom: 8 }} />
         <Typography
           variant="body2"
           className={classes.managedNote}
           data-testid="members-managed-in-gitops"
         >
-          This list is read-only. Members are managed in the{' '}
+          Members cannot be added or changed here. They are managed in the{' '}
           <code>mctl-gitops</code> repository: to add a member or to change a
           role, open a pull request that edits <code>tenant.members</code> in{' '}
           <code>{membersSourceFile(tenantName)}</code>. The change shows up
@@ -306,11 +393,12 @@ export const TeamManagementCard = () => {
           className={classes.managedNote}
           data-testid="members-removal-not-synced"
         >
-          Removing a member is different: deleting the entry from that file
-          does not remove the member from the portal yet, so their portal
-          access stays. After the pull request is merged, ask a platform admin
-          to delete the member's row from the portal database: the portal
-          itself refuses the removal, for admins too.
+          Removing a member takes two steps, because deleting the entry from
+          that file does not remove the member from the portal: their portal
+          access stays. After the pull request is merged, a platform admin also
+          removes the member here, with the remove button that only platform
+          admins see. While the entry is still in the file, the next sync adds
+          the member back.
         </Typography>
       </CardContent>
     </Card>

@@ -39,8 +39,21 @@ export const MEMBERS_MANAGED_IN_GITOPS_MESSAGE =
   'Tenant members cannot be changed in the portal. Membership is managed in ' +
   'the mctl-gitops repository: open a pull request that edits tenant.members ' +
   'in platform-gitops/tenants/<tenant>/values.yaml. Adding a member and ' +
-  'changing a role sync from that file; removing an entry does not remove ' +
-  'the member from the portal yet, so ask a platform admin to remove it.';
+  'changing a role sync from that file. Removing an entry does not revoke ' +
+  'portal access by itself: after that pull request is merged, a platform ' +
+  "admin must also delete the member's tenant_members row, with " +
+  'DELETE /tenants/<tenant>/members/<userId> on this API or the remove ' +
+  'button on the Team Members card (both are for platform admins only).';
+/**
+ * Said to the platform admin who removed a row: the sync is add-only but it
+ * does add, so a removal only lasts once the entry is gone from the file.
+ */
+export const MEMBER_REMOVED_RESYNC_NOTE =
+  'The member was removed from this tenant in the portal. Checks that read ' +
+  'the member table refuse them at once; an open session can last until it ' +
+  'refreshes. If the member is still listed in tenant.members in ' +
+  'platform-gitops/tenants/<tenant>/values.yaml in mctl-gitops, the next ' +
+  'sync adds the row back: remove the entry there first.';
 
 export interface RouterOptions {
   logger: LoggerService;
@@ -1255,15 +1268,44 @@ export function createRouter(opts: RouterOptions): Router {
     },
   );
 
-  // ── Member changes: refused ───────────────────────────────────────────────
+  // ── Member changes: refused, except a removal by a platform admin ─────────
   // Membership has one source of truth: `tenant.members` in the tenant's
   // values.yaml in mctl-gitops, which TenantSync copies into tenant_members.
   // That table decides access inside the portal (the admins tenant, the OIDC
   // groups, the secrets, domains and workflow backends), so a row written
   // here would grant or keep access that no gitops reviewer saw
-  // (mctl-portal#193). Invite, remove and change-role therefore write
-  // nothing and point at the file instead.
-  const refuseMemberChange =
+  // (mctl-portal#193). Invite and change-role therefore write nothing and
+  // point at the file instead, for every caller.
+  //
+  // Removal is the one exception, and only for a platform admin. TenantSync
+  // is add-only, so deleting an entry from the file leaves the row, and with
+  // it the access; this route is the only supported way to take it away. A
+  // removal cannot grant anything, and it cannot outlive the file either:
+  // seedMember upserts, so a member still listed there is back after the
+  // next sync. A tenant's own owner is still refused: who loses access is
+  // decided in the reviewed pull request, not by the owner in the portal.
+  const refuseMemberChange = (
+    req: Request,
+    res: Response,
+    caller: string,
+    allow: string,
+  ) => {
+    // The name is caller-controlled and URL-decoded, so quote it: a raw
+    // %0A would otherwise start a forged line in the portal log.
+    logger.info(
+      `[tenant-backend] ${req.method} member change on tenant ${JSON.stringify(
+        req.params.name,
+      )} refused for ${caller}: membership is managed in mctl-gitops`,
+    );
+    res.setHeader('Allow', allow);
+    res.status(405).json({
+      error: MEMBERS_MANAGED_IN_GITOPS_MESSAGE,
+      code: MEMBERS_MANAGED_IN_GITOPS_CODE,
+      managedIn: MEMBERS_SOURCE_OF_TRUTH,
+    });
+  };
+
+  const refuseMemberChangeForAll =
     (allow: string) => async (req: Request, res: Response) => {
       const auth = await resolveAuth(
         req,
@@ -1276,40 +1318,80 @@ export function createRouter(opts: RouterOptions): Router {
         res.status(401).json({ error: 'Authentication required' });
         return;
       }
-      // The name is caller-controlled and URL-decoded, so quote it: a raw
-      // %0A would otherwise start a forged line in the portal log.
-      logger.info(
-        `[tenant-backend] ${
-          req.method
-        } member change on tenant ${JSON.stringify(
-          req.params.name,
-        )} refused for ${
-          auth.userId ?? auth.callerInfo
-        }: membership is managed in mctl-gitops`,
-      );
-      res.setHeader('Allow', allow);
-      res.status(405).json({
-        error: MEMBERS_MANAGED_IN_GITOPS_MESSAGE,
-        code: MEMBERS_MANAGED_IN_GITOPS_CODE,
-        managedIn: MEMBERS_SOURCE_OF_TRUTH,
-      });
+      refuseMemberChange(req, res, auth.userId ?? auth.callerInfo, allow);
     };
 
   router.post(
     '/tenants/:name/members',
     limit.write,
-    refuseMemberChange('GET'),
+    refuseMemberChangeForAll('GET'),
   );
-  // Nothing is allowed on a single member: the list is the only read.
+
+  // ── DELETE /tenants/:name/members/:userId ─────────────────────────────────
+  // Platform admins only: deletes exactly one tenant_members row, the one of
+  // this member in this tenant. Everyone else gets the 405 above.
   router.delete(
     '/tenants/:name/members/:userId',
     limit.write,
-    refuseMemberChange(''),
+    async (req: Request, res: Response) => {
+      const auth = await resolveAuth(
+        req,
+        httpAuth,
+        userInfo,
+        landingPageToken,
+        store,
+      );
+      if (!auth.authorized) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      if (!auth.isAdmin) {
+        // Nothing is allowed on a single member for this caller.
+        refuseMemberChange(req, res, auth.userId ?? auth.callerInfo, '');
+        return;
+      }
+      const { name } = req.params;
+      // Rows are stored lowercased (seedMember); a login is case-insensitive.
+      const userId = req.params.userId.toLowerCase().trim();
+      // Both are caller-controlled and URL-decoded: quoted in every log line.
+      const target = `member ${JSON.stringify(userId)} of tenant ${JSON.stringify(
+        name,
+      )}`;
+      try {
+        const removed = await store.removeMember(name, userId);
+        if (removed === 0) {
+          // Nothing was deleted, so nothing was revoked: do not answer as if
+          // it had been.
+          logger.info(
+            `[tenant-backend] Platform admin ${auth.userId} asked to remove ${target}: no such row, nothing removed`,
+          );
+          res.status(404).json({
+            error: `Tenant '${name}' has no member '${userId}'; nothing was removed`,
+            code: 'member_not_found',
+          });
+          return;
+        }
+        logger.info(
+          `[tenant-backend] Platform admin ${auth.userId} removed ${target} (the next sync adds the row back if the member is still in tenant.members)`,
+        );
+        res.status(200).json({
+          removed: { tenantName: name, userId },
+          message: MEMBER_REMOVED_RESYNC_NOTE,
+          managedIn: MEMBERS_SOURCE_OF_TRUTH,
+        });
+      } catch (err: any) {
+        logger.error(
+          `[tenant-backend] Removing ${target} for platform admin ${auth.userId} failed: ${err}`,
+        );
+        res.status(500).json({ error: 'Internal error' });
+      }
+    },
   );
+
   router.put(
     '/tenants/:name/members/:userId/role',
     limit.write,
-    refuseMemberChange(''),
+    refuseMemberChangeForAll(''),
   );
 
   // ── GET /backstage/catalog.yaml ────────────────────────────────────────────

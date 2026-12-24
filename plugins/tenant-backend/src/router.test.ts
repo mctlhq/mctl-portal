@@ -9,6 +9,7 @@ import {
   RouterOptions,
   MEMBERS_MANAGED_IN_GITOPS_CODE,
   MEMBERS_SOURCE_OF_TRUTH,
+  MEMBER_REMOVED_RESYNC_NOTE,
 } from './router';
 import { CreatorPrincipalError } from './creatorPrincipal';
 import {
@@ -1358,8 +1359,10 @@ describe('landing JWT expiry', () => {
 // Membership is decided in mctl-gitops (tenant.members in the tenant's
 // values.yaml) and mirrored into tenant_members, which decides access in the
 // portal. A portal-side write would be access no gitops reviewer saw
-// (mctl-portal#193), so invite, remove and change-role refuse and write
-// nothing. A real store on SQLite, so "unchanged" is read from the table.
+// (mctl-portal#193), so invite and change-role refuse and write nothing, for
+// everyone. Removal is refused too, except for a platform admin: the sync is
+// add-only, so that route is the only supported way to revoke portal access.
+// A real store on SQLite, so "unchanged" is read from the table.
 describe('tenant members are read-only in the portal', () => {
   let server: Server | undefined;
   let knex: Knex | undefined;
@@ -1374,6 +1377,8 @@ describe('tenant members are read-only in the portal', () => {
   });
 
   let refusalLog: jest.Mock | undefined;
+  let errorLog: jest.Mock | undefined;
+  let memberStore: TenantStore | undefined;
 
   const rows = () =>
     knex!('tenant_members')
@@ -1394,16 +1399,22 @@ describe('tenant members are read-only in the portal', () => {
       child: jest.fn(),
     };
     refusalLog = logger.info;
+    errorLog = logger.error;
     const store = new TenantStore(
       { getClient: async () => knex } as any,
       logger as any,
     );
     await store.init();
-    // As TenantSync leaves it: every row comes from a values.yaml.
+    memberStore = store;
+    // As TenantSync leaves it: every row comes from a values.yaml. bob is in
+    // two tenants (the sync allows it), and carol is in the admins tenant
+    // without being its owner, so she is not a platform admin.
     for (const [tenant, userId, role] of [
+      ['admins', 'carol', 'developer'],
       ['admins', 'root', 'owner'],
       ['labs', 'alice', 'owner'],
       ['labs', 'bob', 'developer'],
+      ['shop', 'bob', 'viewer'],
     ]) {
       await store.seedMember(tenant, { userId, role, catalogKey: 'login' });
     }
@@ -1439,48 +1450,73 @@ describe('tenant members are read-only in the portal', () => {
     });
   }
 
-  const MUTATIONS: Array<[string, string, string, unknown]> = [
+  const SEEDED = 5;
+
+  // Refused for every caller, a platform admin included.
+  const WRITES: Array<[string, string, string, unknown]> = [
     ['POST', '/tenants/labs/members', 'GET', { userId: 'mallory', role: 'owner' }],
     ['POST', '/tenants/labs/members', 'GET', { userId: 'bob', role: 'owner' }],
-    ['DELETE', '/tenants/labs/members/bob', '', undefined],
     ['PUT', '/tenants/labs/members/bob/role', '', { role: 'owner' }],
     ['PUT', '/tenants/labs/members/alice/role', '', { role: 'viewer' }],
   ];
+  const REMOVAL: [string, string, string, unknown] = [
+    'DELETE',
+    '/tenants/labs/members/bob',
+    '',
+    undefined,
+  ];
+
+  async function expectRefused(
+    caller: string,
+    [method, route, allow, body]: [string, string, string, unknown],
+  ) {
+    const base = await startApp();
+    const before = await rows();
+    expect(before).toHaveLength(SEEDED);
+
+    const res = await fetch(`${base}${route}`, {
+      method,
+      headers: {
+        'x-test-caller': caller,
+        'content-type': 'application/json',
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+
+    expect(res.status).toBe(405);
+    expect(res.headers.get('allow')).toBe(allow);
+    const answer = await res.json();
+    expect(answer.code).toBe(MEMBERS_MANAGED_IN_GITOPS_CODE);
+    expect(answer.error).toContain('mctl-gitops');
+    expect(answer.error).toContain(
+      'platform-gitops/tenants/<tenant>/values.yaml',
+    );
+    expect(answer.managedIn).toBe(MEMBERS_SOURCE_OF_TRUTH);
+    expect(answer.removed).toBeUndefined();
+    expect(await rows()).toEqual(before);
+  }
 
   // The tenant's own owner and a platform admin are who the old handlers let
-  // through; both are refused now.
+  // through; invite and change-role refuse both now.
   describe.each(['alice', 'root'])('for caller %s', caller => {
-    it.each(MUTATIONS)(
+    it.each(WRITES)(
       '%s %s is refused and the table is unchanged',
-      async (method, route, allow, body) => {
-        const base = await startApp();
-        const before = await rows();
-        expect(before).toHaveLength(3);
-
-        const res = await fetch(`${base}${route}`, {
-          method,
-          headers: {
-            'x-test-caller': caller,
-            'content-type': 'application/json',
-          },
-          body: body === undefined ? undefined : JSON.stringify(body),
-        });
-
-        expect(res.status).toBe(405);
-        expect(res.headers.get('allow')).toBe(allow);
-        const answer = await res.json();
-        expect(answer.code).toBe(MEMBERS_MANAGED_IN_GITOPS_CODE);
-        expect(answer.error).toContain('mctl-gitops');
-        expect(answer.error).toContain(
-          'platform-gitops/tenants/<tenant>/values.yaml',
-        );
-        expect(answer.managedIn).toBe(MEMBERS_SOURCE_OF_TRUTH);
-        expect(await rows()).toEqual(before);
+      async (...write) => {
+        await expectRefused(caller, write);
       },
     );
   });
 
-  it('tells the caller that a removal in the file does not reach the portal yet', async () => {
+  // Not a platform admin: the tenant's owner, the member themself, a
+  // stranger, and a member of the admins tenant who is not its owner.
+  it.each(['alice', 'bob', 'mallory', 'carol'])(
+    'DELETE of a member is refused for %s, who is not a platform admin, and the table is unchanged',
+    async caller => {
+      await expectRefused(caller, REMOVAL);
+    },
+  );
+
+  it('names what revokes portal access: the tenant_members row, removed by a platform admin', async () => {
     const base = await startApp();
     const res = await fetch(`${base}/tenants/labs/members/bob`, {
       method: 'DELETE',
@@ -1489,9 +1525,145 @@ describe('tenant members are read-only in the portal', () => {
     expect(res.status).toBe(405);
     const { error } = await res.json();
     expect(error).toContain(
-      'removing an entry does not remove the member from the portal yet',
+      'Removing an entry does not revoke portal access by itself',
     );
     expect(error).toContain('platform admin');
+    expect(error).toContain('tenant_members row');
+    expect(error).toContain('DELETE /tenants/<tenant>/members/<userId>');
+    expect(error).toContain('platform admins only');
+  });
+
+  describe('a platform admin removes a member', () => {
+    const remove = (base: string, route: string, caller = 'root') =>
+      fetch(`${base}${route}`, {
+        method: 'DELETE',
+        headers: { 'x-test-caller': caller },
+      });
+
+    it('deletes exactly that row and says the sync re-adds a member still in the file', async () => {
+      const base = await startApp();
+      const before = await rows();
+      expect(before).toHaveLength(SEEDED);
+
+      const res = await remove(base, '/tenants/labs/members/bob');
+
+      expect(res.status).toBe(200);
+      const answer = await res.json();
+      expect(answer.removed).toEqual({ tenantName: 'labs', userId: 'bob' });
+      expect(answer.message).toBe(MEMBER_REMOVED_RESYNC_NOTE);
+      expect(answer.message).toContain('the next sync adds the row back');
+      expect(answer.message).toContain(
+        'platform-gitops/tenants/<tenant>/values.yaml',
+      );
+      expect(answer.managedIn).toBe(MEMBERS_SOURCE_OF_TRUTH);
+      // bob's row in labs is gone; his row in shop and everyone else stay.
+      expect(await rows()).toEqual(
+        before.filter(
+          (r: any) => !(r.tenant_name === 'labs' && r.user_id === 'bob'),
+        ),
+      );
+      expect(await rows()).toHaveLength(SEEDED - 1);
+      expect(
+        (await rows()).some(
+          (r: any) => r.tenant_name === 'shop' && r.user_id === 'bob',
+        ),
+      ).toBe(true);
+    });
+
+    it('takes the member list and the role away from the removed member', async () => {
+      const base = await startApp();
+      expect((await remove(base, '/tenants/labs/members/bob')).status).toBe(200);
+      const list = await fetch(`${base}/tenants/labs/members`, {
+        headers: { 'x-test-caller': 'bob' },
+      });
+      expect(list.status).toBe(403);
+    });
+
+    it('logs who removed whom', async () => {
+      const base = await startApp();
+      expect((await remove(base, '/tenants/labs/members/bob')).status).toBe(200);
+      const lines = refusalLog!.mock.calls
+        .map(([line]) => String(line))
+        .filter(line => line.includes('removed member'));
+      expect(lines).toEqual([
+        expect.stringContaining(
+          'Platform admin root removed member "bob" of tenant "labs"',
+        ),
+      ]);
+    });
+
+    it('matches the stored lowercase id when the caller sends another case', async () => {
+      const base = await startApp();
+      const res = await remove(base, '/tenants/labs/members/BoB');
+      expect(res.status).toBe(200);
+      expect((await res.json()).removed).toEqual({
+        tenantName: 'labs',
+        userId: 'bob',
+      });
+      expect(await rows()).toHaveLength(SEEDED - 1);
+    });
+
+    // Nothing deleted is not a revocation: a wrong tenant or a wrong id must
+    // not read as success, and must not touch the member's other rows.
+    it.each([
+      ['/tenants/labs/members/nobody'],
+      ['/tenants/nosuch/members/bob'],
+      ['/tenants/labs/members/root'],
+    ])('answers 404 for %s and removes nothing', async route => {
+      const base = await startApp();
+      const before = await rows();
+      const res = await remove(base, route);
+      expect(res.status).toBe(404);
+      const answer = await res.json();
+      expect(answer.code).toBe('member_not_found');
+      expect(answer.error).toContain('nothing was removed');
+      expect(answer.removed).toBeUndefined();
+      expect(await rows()).toEqual(before);
+    });
+
+    it('does not last when the member is still in the file: the next sync adds the row back', async () => {
+      const base = await startApp();
+      const before = await rows();
+      expect((await remove(base, '/tenants/labs/members/bob')).status).toBe(200);
+      // What TenantSync does on its next pass for an entry still in values.yaml.
+      await memberStore!.seedMember('labs', {
+        userId: 'bob',
+        role: 'developer',
+        catalogKey: 'login',
+      });
+      expect(await rows()).toEqual(before);
+    });
+
+    it('keeps the audit line on one log line when the member id carries a newline', async () => {
+      const base = await startApp();
+      const res = await remove(
+        base,
+        '/tenants/labs/members/x%0A%5Btenant-backend%5D%20forged',
+      );
+      expect(res.status).toBe(404);
+      const lines = refusalLog!.mock.calls
+        .map(([line]) => String(line))
+        .filter(line => line.includes('asked to remove'));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).not.toMatch(/[\r\n]/);
+      expect(lines[0]).toContain('"x\\n[tenant-backend] forged"');
+    });
+
+    // A failed delete is not a removal: 500, never the 200 or the 404.
+    it('answers 500 and reports no removal when the delete fails', async () => {
+      const base = await startApp();
+      const before = await rows();
+      jest
+        .spyOn(memberStore!, 'removeMember')
+        .mockRejectedValueOnce(new Error('db down'));
+      const res = await remove(base, '/tenants/labs/members/bob');
+      expect(res.status).toBe(500);
+      expect((await res.json()).removed).toBeUndefined();
+      expect(errorLog).toHaveBeenCalledWith(
+        expect.stringContaining('Removing member "bob" of tenant "labs"'),
+      );
+      expect(await rows()).toEqual(before);
+    });
   });
 
   it('keeps the refusal on one log line when the tenant name carries a newline', async () => {
@@ -1518,7 +1690,7 @@ describe('tenant members are read-only in the portal', () => {
 
   it('still answers 401, not the refusal, to a caller with no credentials', async () => {
     const base = await startApp();
-    for (const [method, route] of MUTATIONS) {
+    for (const [method, route] of [...WRITES, REMOVAL]) {
       const res = await fetch(`${base}${route}`, {
         method,
         headers: { 'content-type': 'application/json' },
@@ -1526,6 +1698,7 @@ describe('tenant members are read-only in the portal', () => {
       });
       expect(res.status).toBe(401);
     }
+    expect(await rows()).toHaveLength(SEEDED);
   });
 
   it('still lists the members for a member and for an admin', async () => {
@@ -1561,6 +1734,9 @@ describe('tenant members are read-only in the portal', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.role).toBe('developer');
-    expect(body.tenants).toEqual([{ tenantName: 'labs', role: 'developer' }]);
+    expect(body.tenants).toEqual([
+      { tenantName: 'labs', role: 'developer' },
+      { tenantName: 'shop', role: 'viewer' },
+    ]);
   });
 });
