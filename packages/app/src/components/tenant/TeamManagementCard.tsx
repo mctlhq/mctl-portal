@@ -291,11 +291,25 @@ export const TeamManagementCard = () => {
           data-testid="members-managed-in-gitops"
         >
           This list is read-only. Members are managed in the{' '}
-          <code>mctl-gitops</code> repository: to add or remove a member, or to
-          change a role, open a pull request that edits{' '}
-          <code>tenant.members</code> in{' '}
+          <code>mctl-gitops</code> repository: to add a member or to change a
+          role, open a pull request that edits <code>tenant.members</code> in{' '}
           <code>{membersSourceFile(tenantName)}</code>. The change shows up
           here after it is merged and synced.
+        </Typography>
+        {/*
+          The sync only adds members and updates roles. Until it also removes
+          rows, say so: a reader who deletes an entry must not conclude that
+          portal access is gone (mctl-portal#193).
+        */}
+        <Typography
+          variant="body2"
+          className={classes.managedNote}
+          data-testid="members-removal-not-synced"
+        >
+          Removing a member is different: deleting the entry from that file
+          does not remove the member from the portal yet, so their portal
+          access stays. After the pull request is merged, ask a platform admin
+          to remove the member here.
         </Typography>
       </CardContent>
     </Card>

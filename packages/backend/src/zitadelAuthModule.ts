@@ -126,7 +126,8 @@ export interface CustomerSignInOptions {
 
 const NOT_A_MEMBER =
   'This account is not a member of any MCTL tenant. ' +
-  'Register a team at mctl.ai or ask a team owner to invite you. ' +
+  'Register a team at mctl.ai or ask a team owner to add you to ' +
+  "the tenant's members in mctl-gitops. " +
   'Access is available about a minute after you are added.';
 
 const SESSION_EXPIRED = 'Your session has expired. Sign in again.';

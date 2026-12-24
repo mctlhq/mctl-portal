@@ -1373,6 +1373,8 @@ describe('tenant members are read-only in the portal', () => {
     knex = undefined;
   });
 
+  let refusalLog: jest.Mock | undefined;
+
   const rows = () =>
     knex!('tenant_members')
       .select('tenant_name', 'user_id', 'role', 'invited_by', 'catalog_key')
@@ -1391,6 +1393,7 @@ describe('tenant members are read-only in the portal', () => {
       debug: jest.fn(),
       child: jest.fn(),
     };
+    refusalLog = logger.info;
     const store = new TenantStore(
       { getClient: async () => knex } as any,
       logger as any,
@@ -1475,6 +1478,42 @@ describe('tenant members are read-only in the portal', () => {
         expect(await rows()).toEqual(before);
       },
     );
+  });
+
+  it('tells the caller that a removal in the file does not reach the portal yet', async () => {
+    const base = await startApp();
+    const res = await fetch(`${base}/tenants/labs/members/bob`, {
+      method: 'DELETE',
+      headers: { 'x-test-caller': 'alice' },
+    });
+    expect(res.status).toBe(405);
+    const { error } = await res.json();
+    expect(error).toContain(
+      'removing an entry does not remove the member from the portal yet',
+    );
+    expect(error).toContain('platform admin');
+  });
+
+  it('keeps the refusal on one log line when the tenant name carries a newline', async () => {
+    const base = await startApp();
+    const res = await fetch(
+      `${base}/tenants/labs%0A%5Btenant-backend%5D%20forged/members`,
+      {
+        method: 'POST',
+        headers: {
+          'x-test-caller': 'alice',
+          'content-type': 'application/json',
+        },
+        body: '{}',
+      },
+    );
+    expect(res.status).toBe(405);
+    const lines = refusalLog!.mock.calls
+      .map(([line]) => String(line))
+      .filter(line => line.includes('member change on tenant'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toMatch(/[\r\n]/);
+    expect(lines[0]).toContain('"labs\\n[tenant-backend] forged"');
   });
 
   it('still answers 401, not the refusal, to a caller with no credentials', async () => {

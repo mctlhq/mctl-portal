@@ -38,7 +38,9 @@ export const MEMBERS_MANAGED_IN_GITOPS_CODE = 'members_managed_in_gitops';
 export const MEMBERS_MANAGED_IN_GITOPS_MESSAGE =
   'Tenant members cannot be changed in the portal. Membership is managed in ' +
   'the mctl-gitops repository: open a pull request that edits tenant.members ' +
-  'in platform-gitops/tenants/<tenant>/values.yaml.';
+  'in platform-gitops/tenants/<tenant>/values.yaml. Adding a member and ' +
+  'changing a role sync from that file; removing an entry does not remove ' +
+  'the member from the portal yet, so ask a platform admin to remove it.';
 
 export interface RouterOptions {
   logger: LoggerService;
@@ -1274,10 +1276,14 @@ export function createRouter(opts: RouterOptions): Router {
         res.status(401).json({ error: 'Authentication required' });
         return;
       }
+      // The name is caller-controlled and URL-decoded, so quote it: a raw
+      // %0A would otherwise start a forged line in the portal log.
       logger.info(
-        `[tenant-backend] ${req.method} member change on tenant '${
-          req.params.name
-        }' refused for ${
+        `[tenant-backend] ${
+          req.method
+        } member change on tenant ${JSON.stringify(
+          req.params.name,
+        )} refused for ${
           auth.userId ?? auth.callerInfo
         }: membership is managed in mctl-gitops`,
       );
