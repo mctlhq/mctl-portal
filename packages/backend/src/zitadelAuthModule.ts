@@ -124,10 +124,19 @@ export interface CustomerSignInOptions {
   resolve?: ZitadelCustomerResolver;
 }
 
+// Staff and partner accounts: whoever adds them works in mctl-gitops.
 const NOT_A_MEMBER =
   'This account is not a member of any MCTL tenant. ' +
   'Register a team at mctl.ai or ask a team owner to add you to ' +
   "the tenant's members in mctl-gitops. " +
+  'Access is available about a minute after you are added.';
+
+// Self-service customers cannot reach mctl-gitops, and neither can the owner
+// of their workspace, so send them to support.
+const CUSTOMER_NOT_A_MEMBER =
+  'This account is not a member of any MCTL workspace. ' +
+  'Create a workspace at mctl.ai. If you should have access to an ' +
+  'existing one, you or its owner can contact MCTL support. ' +
   'Access is available about a minute after you are added.';
 
 const SESSION_EXPIRED = 'Your session has expired. Sign in again.';
@@ -210,7 +219,9 @@ export function createZitadelSignInResolver(
     } catch (e: any) {
       if (e?.name === 'NotFoundError') {
         logger.warn(`ZITADEL sign-in refused for ${name}: no catalog User`);
-        throw new NotAllowedError(NOT_A_MEMBER);
+        throw new NotAllowedError(
+          kind === 'customer' ? CUSTOMER_NOT_A_MEMBER : NOT_A_MEMBER,
+        );
       }
       throw e;
     }
