@@ -368,10 +368,14 @@ export class TenantStore {
       );
   }
 
-  /** Remove a member from a tenant */
-  async removeMember(tenantName: string, userId: string): Promise<void> {
+  /**
+   * Remove one member from one tenant. Returns how many rows went (0 or 1:
+   * the pair is the primary key), so a caller can tell a removal from a
+   * request that matched nothing.
+   */
+  async removeMember(tenantName: string, userId: string): Promise<number> {
     const knex = await this.db.getClient();
-    await knex('tenant_members')
+    return knex('tenant_members')
       .where({ tenant_name: tenantName, user_id: userId })
       .delete();
   }

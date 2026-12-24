@@ -87,7 +87,7 @@ The platform ships 8 custom backend plugins that extend Backstage with mctl-spec
 
 | Plugin | Purpose |
 |--------|---------|
-| `tenant-backend` | Multi-tenant workspace management — member invites, quota distribution, namespace isolation |
+| `tenant-backend` | Multi-tenant workspace management — member list (membership is managed in mctl-gitops; a platform admin can remove a member), quota distribution, namespace isolation |
 | `github-app-connect-backend` | Self-service GitHub App installation, Actions log streaming, catalog discovery |
 | `argo-workflows-backend` | Argo Workflow submission directly from scaffolder templates |
 | `oidc-provider-backend` | OIDC identity provider for downstream services (ArgoCD, Dex, Argo Workflows) |
