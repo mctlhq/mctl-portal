@@ -309,7 +309,8 @@ export const TeamManagementCard = () => {
           Removing a member is different: deleting the entry from that file
           does not remove the member from the portal yet, so their portal
           access stays. After the pull request is merged, ask a platform admin
-          to remove the member here.
+          to delete the member's row from the portal database: the portal
+          itself refuses the removal, for admins too.
         </Typography>
       </CardContent>
     </Card>
