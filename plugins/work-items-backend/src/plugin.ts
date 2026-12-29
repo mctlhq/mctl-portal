@@ -1,6 +1,7 @@
 import { createBackendPlugin, coreServices } from '@backstage/backend-plugin-api';
 import { createRouter } from './router';
 import { MctlApiWorkItemsClient } from './mctlApiClient';
+import { readMctlApiUrl, unavailableHandler } from './mctlApiUrl';
 
 /** Only `/health` is public; everything else requires a Backstage session. */
 export function registerAuthPolicies(httpRouter: {
@@ -8,8 +9,6 @@ export function registerAuthPolicies(httpRouter: {
 }): void {
   httpRouter.addAuthPolicy({ path: '/health', allow: 'unauthenticated' });
 }
-
-export const DEFAULT_MCTL_API_BASE_URL = 'https://api.mctl.ai';
 
 /**
  * The plugin's whole configuration surface. The surface:portal token is the
@@ -21,7 +20,7 @@ export function readWorkItemsConfig(config: {
   getOptionalBoolean(key: string): boolean | undefined;
 }) {
   return {
-    baseUrl: config.getOptionalString('workItems.baseUrl') || DEFAULT_MCTL_API_BASE_URL,
+    api: readMctlApiUrl(config, 'workItems.baseUrl'),
     surfaceToken: config.getOptionalString('workItems.surfaceToken') || undefined,
     actionsEnabled: config.getOptionalBoolean('workItems.actionsEnabled') ?? false,
     executionCanvasUrlTemplate: config.getOptionalString('workItems.executionCanvasUrlTemplate'),
@@ -41,7 +40,17 @@ export const workItemsPlugin = createBackendPlugin({
       },
       async init({ logger, httpRouter, httpAuth, userInfo, config }) {
         // The surface:portal token only. Never fall back to an admin credential.
-        const { baseUrl, surfaceToken, actionsEnabled, executionCanvasUrlTemplate } = readWorkItemsConfig(config);
+        // Checked before any other key is read: a throw from one of those
+        // would abort init and take the whole backend down.
+        const api = readMctlApiUrl(config, 'workItems.baseUrl');
+        if (api.error !== undefined) {
+          logger.error(`Work Items plugin disabled: ${api.error}`);
+          httpRouter.use(unavailableHandler('work_items_unconfigured', 'work items are not configured'));
+          registerAuthPolicies(httpRouter);
+          return;
+        }
+        const { baseUrl } = api;
+        const { surfaceToken, actionsEnabled, executionCanvasUrlTemplate } = readWorkItemsConfig(config);
         const client = new MctlApiWorkItemsClient({
           baseUrl,
           surfaceToken,

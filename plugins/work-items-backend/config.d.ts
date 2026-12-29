@@ -1,6 +1,9 @@
 export interface Config {
   workItems?: {
-    /** Base URL of mctl-api. */
+    /**
+     * Base URL of mctl-api. Required: without it the plugin answers 503.
+     * https, or http for *.svc.cluster.local and loopback only.
+     */
     baseUrl?: string;
     /**
      * Token of the `surface:portal` principal (MCTL_SURFACE_PORTAL_TOKEN).
