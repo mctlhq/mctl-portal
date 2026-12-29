@@ -1,3 +1,4 @@
+import type { RootConfigService } from '@backstage/backend-plugin-api';
 import { Entity } from '@backstage/catalog-model';
 import { PRINCIPAL_ID } from './creatorPrincipal';
 import { TenantStore } from './tenantStore';
@@ -81,6 +82,23 @@ export function readPlatformObservation(
       `Platform clock skew exceeds tolerance: future ${-age}ms, maximum ${maxFutureSkewMs}ms`,
     );
   return x;
+}
+
+// The addresses customers see on the Access page and in the ready email. The
+// MCP URL has its own key: workItems.baseUrl is the backend's own route to
+// mctl-api and may be an in-cluster Service URL.
+export function workspaceAccessLinks(
+  config: Pick<RootConfigService, 'getString' | 'getOptionalString'>,
+) {
+  const accountDomain =
+    config.getOptionalString('platform.domain') ?? 'mctl.ai';
+  return {
+    portalBaseUrl: config.getString('app.baseUrl'),
+    mcpUrl:
+      config.getOptionalString('tenantManagement.mcpUrl') ??
+      `https://api.${accountDomain}/mcp`,
+    accountDomain,
+  };
 }
 
 export function createWorkspaceAccessReader(options: {
