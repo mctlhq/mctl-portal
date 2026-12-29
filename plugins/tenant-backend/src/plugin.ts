@@ -11,7 +11,7 @@ import { getGithubAppInstallationToken } from './githubAppToken';
 import { tenantStoreServiceRef } from './tenantStoreService';
 import { createCreatorPrincipalResolver } from './creatorPrincipal';
 import { createZitadelCustomerResolver } from './zitadelCustomer';
-import { createPlatformAccessObserver, createWorkspaceAccessReader } from './workspaceAccess';
+import { createPlatformAccessObserver, createWorkspaceAccessReader, workspaceAccessLinks } from './workspaceAccess';
 import { createWorkspaceReadyProcessor, WorkspaceReadyOutbox } from './workspaceReadyEmail';
 
 export const tenantPlugin = createBackendPlugin({
@@ -147,9 +147,7 @@ export const tenantPlugin = createBackendPlugin({
             : undefined;
         const readWorkspaceAccess = mctlApiUrl && surfaceToken ? createWorkspaceAccessReader({
           store,
-          portalBaseUrl: config.getString('app.baseUrl'),
-          mcpUrl: new URL('/mcp', mctlApiUrl).toString(),
-          accountDomain,
+          ...workspaceAccessLinks(config),
           maxObservationAgeMs: (config.getOptionalNumber('tenantManagement.workspaceReady.maxObservationAgeSeconds') ?? 300) * 1000,
           maxFutureClockSkewMs: (config.getOptionalNumber('tenantManagement.workspaceReady.maxFutureClockSkewSeconds') ?? 300) * 1000,
           observePlatform: createPlatformAccessObserver(mctlApiUrl, surfaceToken),
