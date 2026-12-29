@@ -40,7 +40,9 @@ export const workItemsPlugin = createBackendPlugin({
       },
       async init({ logger, httpRouter, httpAuth, userInfo, config }) {
         // The surface:portal token only. Never fall back to an admin credential.
-        const { api, surfaceToken, actionsEnabled, executionCanvasUrlTemplate } = readWorkItemsConfig(config);
+        // Checked before any other key is read: a throw from one of those
+        // would abort init and take the whole backend down.
+        const api = readMctlApiUrl(config, 'workItems.baseUrl');
         if (api.error !== undefined) {
           logger.error(`Work Items plugin disabled: ${api.error}`);
           httpRouter.use(unavailableHandler('work_items_unconfigured', 'work items are not configured'));
@@ -48,6 +50,7 @@ export const workItemsPlugin = createBackendPlugin({
           return;
         }
         const { baseUrl } = api;
+        const { surfaceToken, actionsEnabled, executionCanvasUrlTemplate } = readWorkItemsConfig(config);
         const client = new MctlApiWorkItemsClient({
           baseUrl,
           surfaceToken,
