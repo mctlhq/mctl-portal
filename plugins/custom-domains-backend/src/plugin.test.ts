@@ -1,4 +1,9 @@
-import { registerAuthPolicies } from './plugin';
+import {
+  startTestBackend,
+  mockServices,
+  mockCredentials,
+} from '@backstage/backend-test-utils';
+import { customDomainsPlugin, registerAuthPolicies } from './plugin';
 
 // Regression guard for the domain-hijack fix: the plugin previously allowed
 // unauthenticated access to /domains and /domains/, letting any anonymous
@@ -22,5 +27,20 @@ describe('custom-domains auth policies', () => {
       c => c.path.startsWith('/domains') && c.allow === 'unauthenticated',
     );
     expect(domainPolicies).toEqual([]);
+  });
+});
+
+// The unset key must disable the plugin, never fall back to a public mctl-api.
+describe('custom-domains without customDomains.baseUrl', () => {
+  it('answers 503 instead of calling a default host', async () => {
+    const { server } = await startTestBackend({
+      features: [customDomainsPlugin, mockServices.rootConfig.factory({ data: {} })],
+    });
+    const response = await fetch(
+      `http://localhost:${server.port()}/api/custom-domains/domains`,
+      { headers: { authorization: mockCredentials.user.header() } },
+    );
+    expect(response.status).toBe(503);
+    expect((await response.json()).code).toBe('domains_unconfigured');
   });
 });

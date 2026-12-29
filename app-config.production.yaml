@@ -85,6 +85,7 @@ customDomains:
   # mctl-api's domains registry (internal/domains in mctlhq/mctl-api). This
   # plugin proxies GET/POST /api/v1/domains and the per-domain verify/delete
   # endpoints instead of owning its own table.
+  # Required, no default: unset, the plugin answers 503.
   baseUrl: ${MCTL_API_URL}
   token: ${MCTL_API_TOKEN}
 
@@ -173,6 +174,7 @@ platform:
   containerRegistry: ${CONTAINER_REGISTRY}
 
 workItems:
+  # Required, no default: unset, the plugin answers 503.
   baseUrl: ${MCTL_API_URL}
   surfaceToken: ${MCTL_SURFACE_PORTAL_TOKEN}
   actionsEnabled: false

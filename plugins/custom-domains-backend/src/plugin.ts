@@ -6,6 +6,8 @@ import { createRouter } from './router';
 import { MctlApiDomainsClient } from './mctlApiClient';
 // eslint-disable-next-line @backstage/no-relative-monorepo-imports -- shared helper of another plugin
 import { isPostgresClient } from '../../tenant-backend/src/membershipLookup';
+// eslint-disable-next-line @backstage/no-relative-monorepo-imports -- shared helper of another plugin
+import { readMctlApiUrl, unavailableHandler } from '../../work-items-backend/src/mctlApiUrl';
 
 /**
  * Registers the plugin's HTTP auth policies. Only `/health` is public; every
@@ -18,8 +20,6 @@ export function registerAuthPolicies(httpRouter: {
 }): void {
   httpRouter.addAuthPolicy({ path: '/health', allow: 'unauthenticated' });
 }
-
-const DEFAULT_MCTL_API_BASE_URL = 'https://api.mctl.ai';
 
 /**
  * No migration or drop of the old local domains table (formerly owned by
@@ -50,16 +50,17 @@ export const customDomainsPlugin = createBackendPlugin({
         config: coreServices.rootConfig,
       },
       async init({ logger, httpRouter, database, httpAuth, userInfo, config }) {
+        const api = readMctlApiUrl(config, 'customDomains.baseUrl');
+        if (api.error !== undefined) {
+          logger.error(`Custom Domains plugin disabled: ${api.error}`);
+          httpRouter.use(unavailableHandler('domains_unconfigured', 'custom domains are not configured'));
+          registerAuthPolicies(httpRouter);
+          return;
+        }
+        const { baseUrl } = api;
         const knex = await database.getClient();
         const isPostgres = isPostgresClient(knex);
 
-        const baseUrl =
-          config.getOptionalString('customDomains.baseUrl') ?? DEFAULT_MCTL_API_BASE_URL;
-        if (!baseUrl) {
-          throw new Error(
-            'customDomains.baseUrl resolved empty; cannot reach the mctl-api domains registry',
-          );
-        }
         const token = config.getOptionalString('customDomains.token');
         const domainsClient = new MctlApiDomainsClient({ baseUrl, token, logger });
 

@@ -1,5 +1,5 @@
 import { ConfigReader } from '@backstage/config';
-import { DEFAULT_MCTL_API_BASE_URL, readWorkItemsConfig, registerAuthPolicies } from './plugin';
+import { readWorkItemsConfig, registerAuthPolicies } from './plugin';
 
 describe('work-items auth policies', () => {
   it('exposes only /health as unauthenticated', () => {
@@ -10,9 +10,9 @@ describe('work-items auth policies', () => {
 });
 
 describe('readWorkItemsConfig', () => {
-  it('defaults to actions disabled, no token and the public mctl-api', () => {
+  it('defaults to actions disabled, no token no mctl-api default', () => {
     expect(readWorkItemsConfig(new ConfigReader({}))).toEqual({
-      baseUrl: DEFAULT_MCTL_API_BASE_URL,
+      api: { error: 'workItems.baseUrl is required and unset' },
       surfaceToken: undefined,
       actionsEnabled: false,
       executionCanvasUrlTemplate: undefined,
@@ -32,8 +32,8 @@ describe('readWorkItemsConfig', () => {
 
   it('reads the surface token and the flag only from workItems', () => {
     const cfg = readWorkItemsConfig(
-      new ConfigReader({ workItems: { baseUrl: 'http://x', surfaceToken: 'sp', actionsEnabled: true } }),
+      new ConfigReader({ workItems: { baseUrl: 'https://x', surfaceToken: 'sp', actionsEnabled: true } }),
     );
-    expect(cfg).toMatchObject({ baseUrl: 'http://x', surfaceToken: 'sp', actionsEnabled: true });
+    expect(cfg).toMatchObject({ api: { baseUrl: 'https://x' }, surfaceToken: 'sp', actionsEnabled: true });
   });
 });
