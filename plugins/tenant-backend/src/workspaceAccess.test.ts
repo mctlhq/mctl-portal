@@ -1,9 +1,11 @@
+import { ConfigReader } from '@backstage/config';
 import { buildTenantCatalogEntities } from './catalogEntities';
 import {
   createWorkspaceAccessReader,
   PlatformAccessObservation,
   readPlatformObservation,
   renderWorkspaceReady,
+  workspaceAccessLinks,
 } from './workspaceAccess';
 import { Tenant, TenantMember } from './types';
 
@@ -195,6 +197,51 @@ it('tolerates bounded future clock skew and diagnoses excessive skew separately'
       member,
     ),
   ).toThrow('too old');
+});
+
+describe('workspaceAccessLinks', () => {
+  const internal = 'http://mctl-api.mctl-api.svc.cluster.local:8080';
+  const config = (extra: object = {}) =>
+    new ConfigReader({
+      app: { baseUrl: 'https://app.mctl.ai' },
+      workItems: { baseUrl: internal },
+      ...extra,
+    });
+
+  it('never derives the customer MCP URL from the internal mctl-api URL', async () => {
+    const f = fixture();
+    f.platform.mcp = 'available';
+    const read = createWorkspaceAccessReader({
+      ...workspaceAccessLinks(config()),
+      store: f.store,
+      observePlatform: async () => f.platform,
+      getCatalogEntity: f.getCatalogEntity,
+    });
+    const access = await read(member);
+    expect(access.capabilities.find(c => c.id === 'mcp')?.url).toBe(
+      'https://api.mctl.ai/mcp',
+    );
+    const email = renderWorkspaceReady(access, 'alice@example.test');
+    expect(email.text + email.html).not.toContain('svc.cluster.local');
+  });
+
+  it('uses the configured public MCP URL', () => {
+    const mcpUrl = 'https://mcp.example.test/mcp';
+    expect(
+      workspaceAccessLinks(config({ tenantManagement: { mcpUrl } })).mcpUrl,
+    ).toBe(mcpUrl);
+  });
+
+  it('follows the platform domain when no MCP URL is configured', () => {
+    expect(
+      workspaceAccessLinks(
+        new ConfigReader({
+          app: { baseUrl: 'https://portal.example.test' },
+          platform: { domain: 'example.test' },
+        }),
+      ).mcpUrl,
+    ).toBe('https://api.example.test/mcp');
+  });
 });
 
 it('uses the configured portal, MCP endpoint, account domain and sender', async () => {

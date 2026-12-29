@@ -81,7 +81,9 @@ revocation remain the separate Stage E initiative.
 
 ## Configuration
 
-Portal links use `app.baseUrl`; MCP uses `/mcp` at `workItems.baseUrl`. Display account
+Portal links use `app.baseUrl`. The MCP URL shown to customers is
+`tenantManagement.mcpUrl` (default `https://api.<platform.domain>/mcp`); it is never
+derived from `workItems.baseUrl`, which may be an in-cluster address. Display account
 identifiers use `platform.domain`. `tenantManagement.workspaceReady.from`
 overrides the sender, which otherwise uses `noreply@<platform.domain>`.
 `maxObservationAgeSeconds` and `maxFutureClockSkewSeconds` under
