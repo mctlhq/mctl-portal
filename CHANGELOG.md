@@ -1,5 +1,19 @@
 # Changelog
 
+## [4.32.1](https://github.com/mctlhq/mctl-portal/compare/4.32.0...4.32.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **app:** reference the CLI asset types instead of importing them ([89b0ca0](https://github.com/mctlhq/mctl-portal/commit/89b0ca04615e0a82d8db096210647a8aecb78bf6))
+* **backend:** require the mctl-api base URL instead of defaulting to public ([a5452ca](https://github.com/mctlhq/mctl-portal/commit/a5452cadf7438783bb84ea46ccc3ff35eb26d8b1))
+* **backend:** require the mctl-api base URL instead of defaulting to public ([0b80441](https://github.com/mctlhq/mctl-portal/commit/0b804416fbfb6e291c973dd658868ba8d329413e))
+* **deps:** clear the expired CRITICAL baseline of the production scan ([f1dca0d](https://github.com/mctlhq/mctl-portal/commit/f1dca0dd99cbb0fcfa4c7960e9cc42f542287d99))
+* **deps:** clear the expired CRITICAL baseline of the production scan ([4b27cfc](https://github.com/mctlhq/mctl-portal/commit/4b27cfcaa5332de052f9461e5e3b1f7f2b3cfabb))
+* **tenant:** show customers the public MCP URL ([aad08bf](https://github.com/mctlhq/mctl-portal/commit/aad08bf4ddc13b415d58a3833a50361a121faa4e))
+* **tenant:** show customers the public MCP URL ([807fe08](https://github.com/mctlhq/mctl-portal/commit/807fe08a5fda0056ceb446a6c125065db92cf3a6))
+* **work-items:** check the base URL before reading other keys ([21c43d3](https://github.com/mctlhq/mctl-portal/commit/21c43d38c8457687c871f8dc7544b2e77efc6254))
+
 ## [4.32.0](https://github.com/mctlhq/mctl-portal/compare/4.31.3...4.32.0) (2026-12-12)
 
 
