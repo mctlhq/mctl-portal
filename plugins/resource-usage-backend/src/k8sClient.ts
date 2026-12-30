@@ -274,6 +274,7 @@ export class KubernetesUsageClient {
         }
         return {
           name: pod.metadata.name as string,
+          instance: pod.metadata.labels?.['app.kubernetes.io/instance'],
           cpu: formatCpu(cpuRaw),
           memory: formatMemory(memoryRaw),
           cpuRaw,

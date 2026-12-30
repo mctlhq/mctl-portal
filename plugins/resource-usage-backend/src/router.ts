@@ -82,7 +82,8 @@ export function createRouter(opts: RouterOptions): Router {
   });
 
   // ── GET /namespaces/:ns/pods ──────────────────────────────────────────────
-  // Returns per-pod CPU/memory usage from metrics-server.
+  // Returns per-pod CPU/memory usage from metrics-server. `?instance=` narrows
+  // the list to one release; authorization is on the namespace either way.
   router.get('/namespaces/:ns/pods', limit.read, async (req: Request, res: Response) => {
     const { ns } = req.params;
     try {
@@ -91,8 +92,15 @@ export function createRouter(opts: RouterOptions): Router {
         res.status(access.status).json({ error: access.error });
         return;
       }
+      const { instance } = req.query;
+      if (instance !== undefined && (typeof instance !== 'string' || !instance)) {
+        res.status(400).json({ error: 'instance must be a single non-empty value' });
+        return;
+      }
       const pods = await k8sClient.getPodUsage(ns);
-      res.json({ pods });
+      res.json({
+        pods: instance ? pods.filter(p => p.instance === instance) : pods,
+      });
     } catch (err: any) {
       logger.error(`[resource-usage] GET /namespaces/${ns}/pods error: ${err}`);
       res.status(500).json({ error: String(err?.message ?? 'Internal error') });

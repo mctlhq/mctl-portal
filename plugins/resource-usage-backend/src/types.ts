@@ -37,4 +37,6 @@ export interface PodUsage {
   memory: string;    // e.g. "256Mi"
   cpuRaw: number;    // millicores
   memoryRaw: number; // bytes
+  /** app.kubernetes.io/instance label: the release the pod belongs to */
+  instance?: string;
 }
