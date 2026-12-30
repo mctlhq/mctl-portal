@@ -1356,20 +1356,22 @@ export function createRouter(options: RouterOptions): Router {
         const ownerRef = entity.spec?.owner as string | undefined;
 
         // Send notification for any matched component (regardless of mode)
-        if (notifications) {
+        if (notifications && !ownerRef) {
+          // Never widen to everyone: the message names the repository.
+          logger.warn(`Webhook: ${entityRef} has no owner, not notifying`);
+        }
+        if (notifications && ownerRef) {
           const ns = entity.metadata.namespace || 'default';
           const name = entity.metadata.name;
           // Resolve ownerRef to full entity ref (e.g. "group:admin" → "group:default/admin")
-          let resolvedRecipient: string | undefined;
-          if (ownerRef) {
-            if (ownerRef.includes('/')) {
-              resolvedRecipient = ownerRef; // already fully qualified
-            } else if (ownerRef.includes(':')) {
-              const [kind, n] = ownerRef.split(':');
-              resolvedRecipient = `${kind}:${ns}/${n}`;
-            } else {
-              resolvedRecipient = `group:${ns}/${ownerRef}`;
-            }
+          let resolvedRecipient: string;
+          if (ownerRef.includes('/')) {
+            resolvedRecipient = ownerRef; // already fully qualified
+          } else if (ownerRef.includes(':')) {
+            const [kind, n] = ownerRef.split(':');
+            resolvedRecipient = `${kind}:${ns}/${n}`;
+          } else {
+            resolvedRecipient = `group:${ns}/${ownerRef}`;
           }
 
           let title = `New tag ${tagName} for ${name}`;
@@ -1384,9 +1386,7 @@ export function createRouter(options: RouterOptions): Router {
 
           try {
             await notifications.send({
-              recipients: resolvedRecipient
-                ? { type: 'entity', entityRef: resolvedRecipient }
-                : { type: 'broadcast' },
+              recipients: { type: 'entity', entityRef: resolvedRecipient },
               payload: {
                 title,
                 description,
@@ -1397,7 +1397,7 @@ export function createRouter(options: RouterOptions): Router {
                 severity: mode === 'auto' ? 'high' : 'low',
               },
             });
-            logger.info(`Webhook: notification sent for ${entityRef}@${tagName} to ${resolvedRecipient || 'broadcast'}`);
+            logger.info(`Webhook: notification sent for ${entityRef}@${tagName} to ${resolvedRecipient}`);
           } catch (notifyErr) {
             logger.warn(`Webhook: failed to send notification: ${notifyErr}`);
           }

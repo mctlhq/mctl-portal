@@ -89,6 +89,20 @@ describe('POST /webhook auto-deploy', () => {
     expect(send).toHaveBeenCalledTimes(2);
   });
 
+  it('notifies nobody about a component without an owner', async () => {
+    const orphan = { ...component('a'), spec: {} };
+    const { send, logger } = await deliver([orphan, component('b')]);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipients: { type: 'entity', entityRef: 'group:default/labs' },
+      }),
+    );
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('component:default/a has no owner'),
+    );
+  });
+
   it('reports a failed catalog lookup instead of accepting', async () => {
     const { status, createTask } = await deliver(new Error('catalog down'));
     expect(status).toBe(502);
