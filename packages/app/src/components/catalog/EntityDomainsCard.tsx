@@ -40,12 +40,15 @@ import {
   useApi,
 } from '@backstage/core-plugin-api';
 import { usePlatformConfig } from '../../platformConfig';
-import { canVerifyDomain, hasChallenge, verifyMessageFrom } from './domainsCardLogic';
-
-const TEAM_ANNOTATION = 'platform.mctl.me/team';
+import {
+  canVerifyDomain,
+  hasChallenge,
+  teamFromAnnotations,
+  verifyMessageFrom,
+} from './domainsCardLogic';
 
 export const hasTeamAnnotation = (entity: Entity): boolean =>
-  Boolean(entity?.metadata?.annotations?.[TEAM_ANNOTATION]);
+  Boolean(teamFromAnnotations(entity?.metadata?.annotations));
 
 interface CustomDomain {
   id: string;
@@ -162,7 +165,7 @@ export function EntityDomainsCard() {
     challenge_record_value?: string;
   } | null>(null);
 
-  const team = entity.metadata.annotations?.[TEAM_ANNOTATION] ?? '';
+  const team = teamFromAnnotations(entity.metadata.annotations);
   const service = entity.metadata.name;
   const autoDomain = team && service ? `${team}-${service}.${domain}` : '';
 
