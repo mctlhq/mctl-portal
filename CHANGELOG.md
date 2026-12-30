@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.32.3](https://github.com/mctlhq/mctl-portal/compare/4.32.2...4.32.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **custom-domains:** require a write role to change domains ([759507f](https://github.com/mctlhq/mctl-portal/commit/759507fcff0b43af75644bac00c3fad8bc1a4a0e))
+* **custom-domains:** require a write role to change domains ([8e747fe](https://github.com/mctlhq/mctl-portal/commit/8e747fe5554b341c3a87e986db67cc7798d5c4c2))
+
 ## [4.32.2](https://github.com/mctlhq/mctl-portal/compare/4.32.1...4.32.2) (2026-12-30)
 
 
