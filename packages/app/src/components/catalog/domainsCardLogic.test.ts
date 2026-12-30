@@ -1,4 +1,25 @@
-import { canVerifyDomain, hasChallenge, verifyMessageFrom } from './domainsCardLogic';
+import {
+  canVerifyDomain,
+  hasChallenge,
+  teamFromAnnotations,
+  verifyMessageFrom,
+} from './domainsCardLogic';
+
+describe('teamFromAnnotations', () => {
+  it('reads the team from the annotations a generated catalog entity carries', () => {
+    expect(
+      teamFromAnnotations({
+        'backstage.io/kubernetes-id': 'portfolio',
+        'backstage.io/kubernetes-namespace': 'labs',
+      }),
+    ).toBe('labs');
+  });
+
+  it('is empty for an entity that is not deployed to a namespace', () => {
+    expect(teamFromAnnotations({ 'backstage.io/techdocs-ref': 'dir:.' })).toBe('');
+    expect(teamFromAnnotations(undefined)).toBe('');
+  });
+});
 
 describe('hasChallenge', () => {
   it('is true when both challenge fields are present', () => {

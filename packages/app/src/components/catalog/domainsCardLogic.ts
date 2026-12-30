@@ -4,6 +4,15 @@
  * unit tested in isolation from rendering.
  */
 
+/**
+ * The team that owns a service's domains. Every generated catalog-info.yaml
+ * (mctl-gitops catalog-info.yaml.tpl) carries it as the Kubernetes namespace;
+ * no catalog source writes a dedicated team annotation.
+ */
+export function teamFromAnnotations(annotations?: Record<string, string>): string {
+  return annotations?.['backstage.io/kubernetes-namespace'] ?? '';
+}
+
 /** Minimal shape these helpers need from a domain row. */
 export interface DomainChallengeFields {
   status: string;
