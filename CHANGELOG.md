@@ -1,5 +1,17 @@
 # Changelog
 
+## [4.32.2](https://github.com/mctlhq/mctl-portal/compare/4.32.1...4.32.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **catalog:** hide entity tabs and cards that have nothing to show ([91d8ed6](https://github.com/mctlhq/mctl-portal/commit/91d8ed6003889f2dadecc96694eb22c8af9cd041))
+* **catalog:** hide entity tabs and cards that have nothing to show ([c1d4ee1](https://github.com/mctlhq/mctl-portal/commit/c1d4ee144c735f5949285019cd357e209da57d3f))
+* **catalog:** show a service's own pods on its Observability tab ([ad69a78](https://github.com/mctlhq/mctl-portal/commit/ad69a785f7fd61285782698577449582c28ffcd6))
+* **catalog:** show a service's own pods on its Observability tab ([6b2a8b4](https://github.com/mctlhq/mctl-portal/commit/6b2a8b43835d06e04e3c717898559c748034d427))
+* **notifications:** do not broadcast when a component has no owner ([cc2670a](https://github.com/mctlhq/mctl-portal/commit/cc2670af9119a5a71b94d422d90031569c745687))
+* **notifications:** do not broadcast when a component has no owner ([e924b62](https://github.com/mctlhq/mctl-portal/commit/e924b6259bbfbcf7767444ddb6653584a44d4f1e))
+
 ## [4.32.1](https://github.com/mctlhq/mctl-portal/compare/4.32.0...4.32.1) (2026-12-29)
 
 
