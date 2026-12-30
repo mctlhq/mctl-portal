@@ -49,15 +49,33 @@ export async function resolveCallerId(
 }
 
 /**
+ * What a route does to a team's domains. Mirrors the role mctl-api requires
+ * for the same operation: reads need membership, adding and verifying need
+ * developer or owner, deleting needs owner (it tears down ingress and TLS).
+ */
+export type DomainAction = 'read' | 'write' | 'delete';
+
+const ROLES_BY_ACTION: Record<Exclude<DomainAction, 'read'>, ReadonlySet<string>> = {
+  write: new Set(['developer', 'owner']),
+  delete: new Set(['owner']),
+};
+
+/**
  * Authorize userId against team: platform admins (owner role in the 'admins'
  * tenant) bypass membership, mirroring vault-secrets-backend's
- * checkTenantRole. No role tiering — any tenant role authorizes.
+ * checkTenantRole. Everyone else needs a membership row, and for anything but
+ * a read a role that allows it.
+ *
+ * This check is the only one on the portal path: the client calls mctl-api
+ * with the plugin's own credential, never as the signed-in user, so mctl-api
+ * cannot apply the caller's role.
  */
 export async function authorizeForTeam(
   db: Knex,
   isPostgres: boolean,
   userId: string,
   team: string,
+  action: DomainAction,
 ): Promise<TeamAuthResult> {
   if (await isAdminUser(db, isPostgres, userId)) {
     return { ok: true };
@@ -65,6 +83,15 @@ export async function authorizeForTeam(
   const member = await getTenantMember(db, isPostgres, team, userId.toLowerCase());
   if (!member) {
     return { ok: false, status: 403, error: `Access denied: not a member of team '${team}'` };
+  }
+  if (action !== 'read' && !ROLES_BY_ACTION[action].has(member.role)) {
+    return {
+      ok: false,
+      status: 403,
+      error: `Access denied: role '${member.role}' in team '${team}' cannot ${
+        action === 'delete' ? 'delete' : 'change'
+      } custom domains`,
+    };
   }
   return { ok: true };
 }
@@ -195,7 +222,7 @@ export function createRouter(options: RouterOptions): Router {
         res.status(caller.status).json({ error: caller.error });
         return;
       }
-      const auth = await authorizeForTeam(db, isPostgres, caller.userId, team);
+      const auth = await authorizeForTeam(db, isPostgres, caller.userId, team, 'read');
       if (!auth.ok) {
         res.status(auth.status).json({ error: auth.error });
         return;
@@ -237,7 +264,7 @@ export function createRouter(options: RouterOptions): Router {
       res.status(caller.status).json({ error: caller.error });
       return;
     }
-    const auth = await authorizeForTeam(db, isPostgres, caller.userId, team);
+    const auth = await authorizeForTeam(db, isPostgres, caller.userId, team, 'write');
     if (!auth.ok) {
       res.status(auth.status).json({ error: auth.error });
       return;
@@ -269,7 +296,7 @@ export function createRouter(options: RouterOptions): Router {
       res.status(caller.status).json({ error: caller.error });
       return;
     }
-    const auth = await authorizeForTeam(db, isPostgres, caller.userId, team);
+    const auth = await authorizeForTeam(db, isPostgres, caller.userId, team, 'write');
     if (!auth.ok) {
       res.status(auth.status).json({ error: auth.error });
       return;
@@ -318,7 +345,7 @@ export function createRouter(options: RouterOptions): Router {
       res.status(caller.status).json({ error: caller.error });
       return;
     }
-    const auth = await authorizeForTeam(db, isPostgres, caller.userId, team);
+    const auth = await authorizeForTeam(db, isPostgres, caller.userId, team, 'delete');
     if (!auth.ok) {
       res.status(auth.status).json({ error: auth.error });
       return;
