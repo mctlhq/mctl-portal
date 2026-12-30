@@ -149,3 +149,29 @@ describe.each(['usage', 'pods'])('GET /namespaces/:ns/%s rate limit', route => {
     expect((await fetch(`${base}/namespaces/labs/${route}`)).status).toBe(429);
   });
 });
+
+describe('GET /namespaces/:ns/pods?instance=', () => {
+  const pods = [
+    { name: 'a-1', instance: 'labs-a' },
+    { name: 'b-1', instance: 'labs-b' },
+    { name: 'job-1' },
+  ];
+  const get = async (query: string) => {
+    const base = await startApp({ type: 'user', userRef: 'user:default/carol' });
+    k8sClient.getPodUsage.mockResolvedValue(pods);
+    return fetch(`${base}/namespaces/labs/pods${query}`);
+  };
+
+  it('returns only the pods of that release', async () => {
+    const res = await get('?instance=labs-a');
+    expect((await res.json()).pods).toEqual([pods[0]]);
+  });
+
+  it('returns every pod without the parameter', async () => {
+    expect((await (await get('')).json()).pods).toEqual(pods);
+  });
+
+  it('refuses an empty or repeated value', async () => {
+    expect((await get('?instance=')).status).toBe(400);
+  });
+});

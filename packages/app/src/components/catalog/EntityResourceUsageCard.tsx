@@ -31,6 +31,14 @@ const K8S_NAMESPACE_ANNOTATION = 'backstage.io/kubernetes-namespace';
 export const hasKubernetesNamespace = (entity: Entity): boolean =>
   Boolean(entity?.metadata?.annotations?.[K8S_NAMESPACE_ANNOTATION]);
 
+const K8S_SELECTOR_ANNOTATION = 'backstage.io/kubernetes-label-selector';
+
+/** The release named by the entity's selector, when it is that simple. */
+const instanceOf = (entity: Entity): string | undefined =>
+  /^app\.kubernetes\.io\/instance=([A-Za-z0-9._-]+)$/.exec(
+    entity.metadata.annotations?.[K8S_SELECTOR_ANNOTATION] ?? '',
+  )?.[1];
+
 // ── Types (mirrored from resource-usage-backend) ──────────────────────────────
 
 interface QuotaMetric {
@@ -188,6 +196,8 @@ export function EntityResourceUsageCard() {
 
   const namespace = entity.metadata.annotations?.[K8S_NAMESPACE_ANNOTATION];
 
+  const instance = instanceOf(entity);
+
   const fetchUsage = useCallback(async () => {
     if (!namespace) return;
     setLoading(true);
@@ -196,7 +206,11 @@ export function EntityResourceUsageCard() {
       const baseUrl = await discoveryApi.getBaseUrl('resource-usage');
       const [usageResp, podsResp] = await Promise.all([
         fetchApi.fetch(`${baseUrl}/namespaces/${namespace}/usage`),
-        fetchApi.fetch(`${baseUrl}/namespaces/${namespace}/pods`),
+        fetchApi.fetch(
+          `${baseUrl}/namespaces/${namespace}/pods${
+            instance ? `?instance=${encodeURIComponent(instance)}` : ''
+          }`,
+        ),
       ]);
       if (!usageResp.ok) {
         const body = await usageResp.json().catch(() => ({})) as any;
@@ -213,7 +227,7 @@ export function EntityResourceUsageCard() {
     } finally {
       setLoading(false);
     }
-  }, [namespace, discoveryApi, fetchApi]);
+  }, [namespace, instance, discoveryApi, fetchApi]);
 
   useEffect(() => { fetchUsage(); }, [fetchUsage]);
 
@@ -247,7 +261,7 @@ export function EntityResourceUsageCard() {
     <Card>
       <CardHeader
         title="Resource Usage"
-        subheader={`Namespace: ${namespace}`}
+        subheader={`Quota and totals of namespace ${namespace}, all services`}
         action={
           <Box className={classes.headerAction}>
             <Button
@@ -311,6 +325,14 @@ export function EntityResourceUsageCard() {
               )}
             </Box>
 
+            <Typography variant="subtitle2">
+              {instance ? 'Pods of this service' : 'All pods in the namespace'}
+            </Typography>
+            {pods.length === 0 && (
+              <Typography color="textSecondary" variant="body2">
+                No pod metrics to show.
+              </Typography>
+            )}
             {pods.length > 0 && (
               <TableContainer className={classes.podTable}>
                 <Table size="small">
