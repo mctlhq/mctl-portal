@@ -52,19 +52,19 @@ function rejectingDb(): Knex {
 describe('authorizeForTeam', () => {
   it('grants an admins-tenant owner access to a team they are not a member of', async () => {
     const db = fakeDb({ 'admins:alice': { role: 'owner' } });
-    const result = await authorizeForTeam(db, false, 'alice', 'acme');
+    const result = await authorizeForTeam(db, false, 'alice', 'acme', 'read');
     expect(result).toEqual({ ok: true });
   });
 
   it('grants a genuine team member access', async () => {
     const db = fakeDb({ 'acme:carol': { role: 'viewer' } });
-    const result = await authorizeForTeam(db, false, 'carol', 'acme');
+    const result = await authorizeForTeam(db, false, 'carol', 'acme', 'read');
     expect(result).toEqual({ ok: true });
   });
 
   it('denies a non-admin who is not a member of the team', async () => {
     const db = fakeDb({});
-    const result = await authorizeForTeam(db, false, 'bob', 'acme');
+    const result = await authorizeForTeam(db, false, 'bob', 'acme', 'read');
     expect(result).toEqual({
       ok: false,
       status: 403,
@@ -75,7 +75,7 @@ describe('authorizeForTeam', () => {
   it('resolves a case-mismatched userId against a lowercase stored user_id (T10)', async () => {
     // GitHub login 'Alice' vs. tenant_members.user_id 'alice'.
     const db = fakeDb({ 'acme:alice': { role: 'viewer' } });
-    const result = await authorizeForTeam(db, false, 'Alice', 'acme');
+    const result = await authorizeForTeam(db, false, 'Alice', 'acme', 'read');
     expect(result).toEqual({ ok: true });
   });
 });
@@ -358,6 +358,60 @@ describe('createRouter tenant ownership gating', () => {
     const res = await fetch(`${base}/domains/d1/verify?team=acme`, { method: 'POST' });
     expect(res.status).toBe(403);
     expect(domains.verify).not.toHaveBeenCalled();
+  });
+
+  // Roles: the plugin calls mctl-api with its own credential, so this route
+  // check is the only place the caller's role is applied.
+  it.each`
+    role          | action      | status | call
+    ${'viewer'}   | ${'list'}   | ${200} | ${'list'}
+    ${'viewer'}   | ${'add'}    | ${403} | ${'create'}
+    ${'viewer'}   | ${'verify'} | ${403} | ${'verify'}
+    ${'viewer'}   | ${'delete'} | ${403} | ${'remove'}
+    ${'developer'} | ${'add'}    | ${201} | ${'create'}
+    ${'developer'} | ${'verify'} | ${200} | ${'verify'}
+    ${'developer'} | ${'delete'} | ${403} | ${'remove'}
+    ${'owner'}    | ${'add'}    | ${201} | ${'create'}
+    ${'owner'}    | ${'verify'} | ${200} | ${'verify'}
+    ${'owner'}    | ${'delete'} | ${200} | ${'remove'}
+    ${'unknown'}  | ${'add'}    | ${403} | ${'create'}
+    ${'unknown'}  | ${'delete'} | ${403} | ${'remove'}
+  `('answers $status to role $role for $action', async ({ role, action, status, call }) => {
+    const { base, domains } = await startApp({
+      as: 'user',
+      userId: 'carol',
+      memberships: { 'acme:carol': { role } },
+      domains: { list: jest.fn().mockResolvedValue([{ id: 'd1', team: 'acme' }]) },
+    });
+    const requests: Record<string, [string, RequestInit?]> = {
+      list: ['/domains?team=acme'],
+      add: [
+        '/domains',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ team: 'acme', service: 'web', domain: 'example.org' }),
+        },
+      ],
+      verify: ['/domains/d1/verify?team=acme', { method: 'POST' }],
+      delete: ['/domains/d1?team=acme', { method: 'DELETE' }],
+    };
+    const [route, init] = requests[action];
+    const res = await fetch(`${base}${route}`, init);
+    expect(res.status).toBe(status);
+    expect(domains[call]).toHaveBeenCalledTimes(status < 300 ? 1 : 0);
+  });
+
+  it('lets an admins-tenant owner delete a domain of a team they are not in', async () => {
+    const { base, domains } = await startApp({
+      as: 'user',
+      userId: 'alice',
+      memberships: { 'admins:alice': { role: 'owner' } },
+      domains: { list: jest.fn().mockResolvedValue([{ id: 'd1', team: 'acme' }]) },
+    });
+    const res = await fetch(`${base}/domains/d1?team=acme`, { method: 'DELETE' });
+    expect(res.status).toBe(200);
+    expect(domains.remove).toHaveBeenCalledWith('d1', 'acme');
   });
 
   // T7: own-tenant delete flow is unchanged, once the id genuinely appears
