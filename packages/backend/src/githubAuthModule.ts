@@ -46,7 +46,8 @@ export function createCatalogOnlySignInResolver(
         logger.warn(`sign-in refused for ${login}: no catalog User`);
         throw new NotAllowedError(
           'This GitHub account is not a member of any MCTL tenant. ' +
-            'Register a team at mctl.ai or ask a team owner to invite you. ' +
+            'Register a team at mctl.ai or ask a team owner to add you to ' +
+            "the tenant's members in mctl-gitops. " +
             'Access is available about a minute after you are added.',
         );
       }

@@ -431,7 +431,7 @@ describe('createZitadelSignInResolver', () => {
       resolver(signInInfo(profile(staff({ 'mctl:github_login': 'stranger' }))), ctx),
     ).rejects.toMatchObject({
       name: 'NotAllowedError',
-      message: expect.stringMatching(/not a member/),
+      message: expect.stringMatching(/not a member.*mctl-gitops/),
     });
     expect(ctx.issueToken).not.toHaveBeenCalled();
   });
@@ -554,12 +554,18 @@ describe('createZitadelSignInResolver for customers', () => {
 
   it('refuses a customer without a principal-keyed User', async () => {
     const ctx = context(['alice']);
-    await expect(
-      createZitadelSignInResolver(logger, { organizationId: CUSTOMERS, resolve: resolveTo(BOB) })(
-        signInInfo(profile(bobClaims)),
-        ctx,
-      ),
-    ).rejects.toMatchObject({ name: 'NotAllowedError', message: expect.stringMatching(/not a member/) });
+    const refusal = await createZitadelSignInResolver(logger, {
+      organizationId: CUSTOMERS,
+      resolve: resolveTo(BOB),
+    })(signInInfo(profile(bobClaims)), ctx).catch(e => e);
+    expect(refusal).toMatchObject({
+      name: 'NotAllowedError',
+      message: expect.stringMatching(/not a member/),
+    });
+    // A customer cannot reach mctl-gitops: the text names support instead.
+    expect(refusal.message).toContain('contact MCTL support');
+    expect(refusal.message).not.toMatch(/gitops/i);
+    expect(ctx.issueToken).not.toHaveBeenCalled();
   });
 
   it.each([

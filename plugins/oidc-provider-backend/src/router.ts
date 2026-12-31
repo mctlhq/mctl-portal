@@ -838,7 +838,7 @@ export function createRouter(options: RouterOptions): Router {
         title: 'Access denied',
         paragraphs: [
           `The portal user "${githubLogin}" is not a member of any team.`,
-          'Register a team at mctl.ai or ask a team owner to invite you.',
+          "Register a team at mctl.ai or ask a team owner to add you to the tenant's members in mctl-gitops.",
         ],
       });
       return;

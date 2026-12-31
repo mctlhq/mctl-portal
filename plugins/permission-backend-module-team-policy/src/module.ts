@@ -28,7 +28,8 @@ import {
 /**
  * Roles and enforcement strategy:
  *
- *   owner     — Full access to tenant resources + can invite/manage members (enforced in tenant-backend API)
+ *   owner     — Full access to tenant resources. Members are not managed in the portal: the
+ *               roles come from tenant.members in the tenant's values.yaml in mctl-gitops
  *   developer — Can deploy services, view secrets (enforced in tenant-backend API + vault-secrets)
  *   viewer    — Read-only: can see catalog entities but NOT run scaffolder tasks
  *
